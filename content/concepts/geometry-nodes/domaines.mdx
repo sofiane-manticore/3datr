@@ -1,25 +1,148 @@
 ---
 slug: domaines
 titre: "Domaines (point, arête, face, coin, spline, instance)"
-statut: brouillon
+statut: publie
 domaine: geometry-nodes
 chapitre: attributs-domaines
 ordre: 3
 niveau: moyen
-logiciels: [gn]
-nodes: [Store Named Attribute > Domain, Evaluate on Domain, Domain Size]
+logiciels: [gn, blender-shader, code]
+nodes: [Store Named Attribute > Domain, Evaluate on Domain, Domain Size, Spreadsheet, Attribute]
+usages: [materiaux, scatter, hard-surface]
+nature: fondamental
 resume: "Point, arête, face, coin, spline ou instance : chaque attribut vit sur un domaine qui décide combien de valeurs il a."
+description: >
+  Dans Geometry Nodes, un attribut n'est pas posé « sur la géométrie » en général : il vit sur un
+  domaine précis. Le domaine Point a une valeur par sommet, Edge une par arête, Face une par face,
+  Face Corner une par coin de face, c'est-à-dire un sommet vu depuis une face donnée. Les courbes
+  ajoutent le domaine Spline, une valeur par courbe, et les instances le domaine Instance, une
+  valeur par copie. Le cube par défaut a donc 8 points, 12 arêtes, 6 faces et 24 coins : quatre
+  tableaux de tailles différentes, que le Spreadsheet montre un par un. Le domaine se choisit dans
+  Store Named Attribute, et il change ce qu'on voit à l'écran. Une couleur stockée par face donne
+  des facettes nettes, la même couleur stockée par point se fond d'un sommet à l'autre. Les UV
+  vivent sur les coins, car un même sommet peut avoir deux coordonnées de texture de part et
+  d'autre d'une couture. Quand on lit un attribut sur un autre domaine que le sien, Blender le
+  convertit tout seul : un point fait la moyenne des faces qui le touchent, une face la moyenne de
+  ses points, un coin recopie sa face ou son point. C'est pratique, mais c'est aussi la cause des
+  valeurs qui « se mélangent » ou des bords qui deviennent flous. Evaluate on Domain force cette
+  conversion à un endroit précis de l'arbre, et Domain Size compte les éléments de chaque domaine.
 questions:
   - stocker une couleur par face
   - différence entre point et face corner
   - pourquoi mes valeurs se mélangent
   - choisir le domaine d'un attribut
   - attribut sur les instances
-synonymes: [domain, domaine, point domain, face domain, face corner, instance domain]
-effets: [couleur par face, données par instance]
+  - mes couleurs de faces deviennent floues
+  - combien de lignes dans le spreadsheet
+  - pourquoi les UV sont sur les coins
+synonymes: [domain, domaine, point domain, face domain, face corner, instance domain, edge domain, spline domain, evaluate on domain, domaine d'attribut]
+effets: [couleur par face, données par instance, facettes nettes, coutures d'UV]
 prerequis: [attributs]
 suites: []
 alternatives: []
-module: null
-idee_module: "Même valeur stockée sur chaque domaine, cubes colorés par élément"
+module: DomainesPlayground
+temps: 12
 ---
+
+## Intuition
+
+Un même cube, c'est plusieurs tableurs. Le tableau des **points** a 8 lignes, celui des **arêtes** 12, celui des **faces** 6 et celui des **coins** (Face Corner) 24 : chaque face a ses quatre coins à elle, même quand deux faces partagent un sommet. Un attribut vit dans **un seul** de ces tableaux, c'est son **domaine**.
+
+Pense à une maison : on peut noter une valeur par pièce (face), par mur (arête), par angle de la maison (point), ou par angle **de chaque pièce** (coin). Si tu demandes la valeur d'un angle de la maison alors qu'on a noté par pièce, il faut bien faire une moyenne des pièces qui s'y rejoignent.
+
+## La formule
+
+Le domaine fixe le nombre de valeurs. Pour le cube du module :
+
+$$
+|\text{Point}| = 8 \qquad |\text{Edge}| = 12 \qquad |\text{Face}| = 6 \qquad |\text{Face Corner}| = \sum_{f} \text{côtés}(f) = 24
+$$
+
+Lire sur un domaine $\col{bleu}{L}$ un attribut $a$ écrit sur un domaine $\col{orange}{E}$, c'est faire la moyenne des éléments voisins $V(i)$ :
+
+$$
+\col{vert}{a_L(i)} = \frac{1}{|V(i)|} \sum_{j \in V(i)} a_E(j)
+$$
+
+Un point du cube touche 3 faces : il en fait la moyenne. Un coin n'appartient qu'à une face : $|V(i)| = 1$, il recopie sa valeur sans rien perdre.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Store Named Attribute › Domain">
+
+Le domaine se règle dans le menu déroulant de **Store Named Attribute** (et de Capture Attribute). Le **Spreadsheet** a une colonne de domaines à gauche : Vertex, Edge, Face, Face Corner, puis Spline et Control Point pour les courbes, Instance pour les instances. Le nombre de lignes de chacun est affiché à côté.
+
+<NodeTree
+  nodes={[
+    { id: 'cube', titre: 'Cube', categorie: 'geometrie', col: 0, sorties: ['Mesh:geometrie'] },
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'sep', titre: 'Separate XYZ', categorie: 'convertisseur', col: 1, entrees: ['Vector:vecteur'], sorties: ['X', 'Y', 'Z'] },
+    { id: 'store', titre: 'Store Named Attribute', categorie: 'geometrie', col: 2, entrees: ['Geometry:geometrie', 'Selection:booleen', 'Name:texte', 'Value'], sorties: ['Geometry:geometrie'] },
+    { id: 'out', titre: 'Group Output', categorie: 'sortie', col: 3, entrees: ['Geometry:geometrie'] },
+  ]}
+  liens={['cube.Mesh > store.Geometry', 'pos.Position > sep.Vector', 'sep.Z > store.Value', 'store.Geometry > out.Geometry']}
+  legende="Domain réglé sur Face : Position, lue dans ce contexte, donne le centre de chaque face. 6 valeurs, une par face."
+/>
+
+Les nodes d'entrée comme **Position** s'adaptent au domaine où ils sont évalués : sur Face, Position renvoie le centre de la face ; sur Edge, le milieu de l'arête. **Evaluate on Domain** force un calcul sur un domaine puis le ramène sur celui du node qui l'utilise, et **Domain Size** donne le nombre d'éléments de chaque domaine (pratique pour normaliser un [[index-id|Index]]).
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Attribute">
+
+Le node **Attribute** du Shader Editor lit n'importe quel domaine, mais le résultat n'a pas le même aspect. Un attribut de **Point** est interpolé en douceur sur la face, un attribut de **Face** est constant sur toute la face (facettes nettes), un attribut de **Face Corner** peut changer d'une face à la voisine sur un même sommet : c'est ainsi que vivent les UV et les couleurs de sommets à couture.
+
+Pour un attribut posé sur des instances, règle **Type** sur *Instancer*, voir [[attributs-vers-shader]].
+
+</Logiciel>
+<Logiciel id="code">
+
+En Python, chaque attribut annonce son domaine :
+
+```python
+import bpy
+
+me = bpy.context.object.data
+for a in me.attributes:
+    print(a.name, a.domain, a.data_type, len(a.data))
+# position POINT FLOAT_VECTOR 8   (sur le cube par défaut)
+# UVMap CORNER FLOAT2 24
+
+couleur = me.attributes.new(name="teinte", type='FLOAT', domain='FACE')
+couleur.data.foreach_set("value", [p.center.z for p in me.polygons])
+```
+
+Sur la carte graphique, la même distinction s'appelle *attribut par sommet* (interpolé) et *flat* (constant sur le triangle) :
+
+```glsl
+in float vLisse;          // par point : interpolé sur le triangle
+flat in float vParFace;   // pas d'interpolation : la valeur d'un seul sommet, pour tout le triangle
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Une couleur par face, nette
+
+Stocke une valeur aléatoire sur le domaine **Face** (Random Value branché dans Store Named Attribute réglé sur Face). Dans le matériau, le node Attribute la relit constante sur chaque face : un effet de tôles, de pavés ou de low poly, sans couture floue.
+
+### Compter et normaliser
+
+**Domain Size** donne le nombre de points, de faces ou d'instances. Divise l'Index par ce nombre moins un pour obtenir un dégradé de 0 à 1 le long des éléments, quel que soit leur nombre.
+
+### Une info par copie
+
+Après Instance on Points, stocke un attribut sur le domaine **Instance** : une valeur par rocher ou par arbre, pas par sommet. C'est bien plus léger, et le shader la lit avec le type *Instancer*.
+
+## Pièges courants
+
+- **Les valeurs se mélangent** : un attribut écrit par face et lu par point fait la moyenne des faces voisines. C'est le preset « Face lue sur les points » du module. Si tu veux garder les arêtes nettes, lis sur Face ou sur Face Corner. Le détail des règles est dans [[transfert-domaines]].
+- **Confondre Point et Face Corner** : un sommet du cube a 3 coins, un par face. Les UV et les normales à arêtes vives vivent sur les coins, pas sur les points.
+- **Position n'est pas toujours un sommet** : évaluée sur Face, elle donne le centre de la face. Les nodes d'entrée suivent le domaine du node qui les évalue, voir [[champs-fields]].
+- **Chercher sa colonne au mauvais endroit** : un attribut de Face n'apparaît pas dans l'onglet Vertex du Spreadsheet. Change de domaine à gauche.
+
+## Mini-défi
+
+Dans le module, écris la **Position Z** sur les **faces** puis relis-la sur les **points** : pourquoi les sommets du dessus valent 0,3 et pas 0,9 ? Trouve ensuite le domaine de lecture qui garde plusieurs valeurs par sommet et où les quatre coins du dessus valent exactement 0,9, comme la face.
