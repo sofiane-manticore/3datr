@@ -1,25 +1,157 @@
 ---
 slug: distribution-points
 titre: "Distribuer des points sur une surface"
-statut: brouillon
+statut: publie
 domaine: geometry-nodes
 chapitre: scatter-instances
 ordre: 1
 niveau: facile
-logiciels: [gn]
-nodes: [Distribute Points on Faces, Points on Faces, PCG Surface Sampler]
+logiciels: [gn, unreal-material, code]
+nodes: [Distribute Points on Faces, Points on Faces, PCG Surface Sampler, Density, Distance Min, Density Max]
+usages: [scatter, terrain]
+nature: technique
 resume: "Semer des points sur une surface, au hasard ou de façon régulière, avant d'y poser des instances."
+description: >
+  Avant de poser de l'herbe, des cailloux ou des arbres sur un terrain, il faut des points où les
+  poser. Distribute Points on Faces les sème sur la surface d'un maillage : chaque triangle reçoit
+  un nombre de points proportionnel à son aire, multiplié par la densité, exprimée en points par
+  mètre carré. Une grande face reçoit donc plus de points qu'une petite, et la couverture reste
+  homogène même sur un maillage irrégulier. Le mode Random place chaque point au hasard dans son
+  triangle, sans regarder ses voisins : c'est rapide, mais on voit des amas et des trous, comme du
+  sel jeté sur une table. Le mode Poisson Disk tire d'abord beaucoup de candidats, selon Density
+  Max, puis retire ceux qui sont trop proches d'un autre, selon Distance Min : il reste une
+  répartition régulière sans être alignée, idéale pour des arbres qui ne doivent pas se chevaucher
+  ou une pelouse qui ne doit pas avoir de trous. La seed change le tirage, toujours de façon
+  reproductible. Les points sortent avec des attributs utiles : un id stable, une normale qui suit
+  la surface et une rotation alignée dessus, prêts pour Instance on Points. La densité peut aussi
+  être un champ : un masque de pente, de hauteur ou une texture peint où il y a plus ou moins de
+  points. Dans Unreal, PCG fait la même chose avec Surface Sampler et ses points par mètre carré.
 questions:
   - éparpiller des cailloux sur un terrain
   - mettre de l'herbe sur un sol
   - scatter procédural
   - répartir des arbres
   - couvrir une surface de points
-synonymes: [distribute points on faces, scatter, éparpiller, semis, distribution, points sur surface]
-effets: [scatter de végétation, cailloux, foule]
+  - mes points font des paquets
+  - arbres qui se chevauchent dans le scatter
+  - différence entre random et poisson disk
+  - points répartis régulièrement sans grille
+synonymes: [distribute points on faces, scatter, éparpiller, semis, distribution, points sur surface, poisson disk, surface sampler, densité de points]
+effets: [scatter de végétation, cailloux, foule, pelouse, forêt sans chevauchement]
 prerequis: [attributs, aleatoire-graine]
 suites: []
 alternatives: []
-module: null
-idee_module: "Densité, seed et mode Random ou Poisson Disk sur un terrain"
+module: DistributionPointsPlayground
+temps: 12
 ---
+
+## Intuition
+
+Imagine que tu sèmes des graines à la volée sur un champ. Chaque bout de terrain en reçoit selon sa **surface** : un grand triangle en reçoit plus qu'un petit. En mode **Random**, chaque graine tombe où elle veut, sans regarder les autres : des paquets ici, des trous là.
+
+En mode **Poisson Disk**, chaque graine a un petit cercle autour d'elle où personne d'autre n'a le droit de tomber. On en jette beaucoup, puis on enlève celles qui empiètent : il reste une couverture régulière, mais sans les rangées d'une grille.
+
+## La formule
+
+Chaque triangle $t$ d'aire $\mathcal{A}_t$ reçoit en moyenne
+
+$$
+N_t = \col{bleu}{\rho}\ \mathcal{A}_t
+\qquad\text{donc en tout}\qquad
+N \approx \col{bleu}{\rho} \sum_t \mathcal{A}_t
+$$
+
+points, où $\col{bleu}{\rho}$ est la densité en points par m². Un point tombe dans le triangle $(A, B, C)$ avec deux nombres tirés au sort $u, v$ (repliés si $u + v > 1$) :
+
+$$
+P = A + u\,(B - A) + v\,(C - A)
+$$
+
+En Poisson Disk, on garde un candidat seulement si tous ceux déjà gardés sont plus loin que $\col{orange}{d}$ :
+
+$$
+\|P_i - P_j\| \ge \col{orange}{d} \quad \text{pour tout } i \ne j
+$$
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Distribute Points on Faces">
+
+**Distribute Points on Faces** (Point › Distribute Points on Faces) prend un maillage et rend un nuage de points. En **Random** : *Density* et *Seed*. En **Poisson Disk** : *Distance Min*, *Density Max*, *Density Factor* et *Seed*. Ses sorties **Normal** et **Rotation** sont des [[champs-fields|champs]] évalués sur les nouveaux points : la normale et l'orientation de la surface là où chaque point est tombé.
+
+<NodeTree
+  nodes={[
+    { id: 'in', titre: 'Group Input', categorie: 'entree', col: 0, sorties: ['Geometry:geometrie'] },
+    { id: 'dist', titre: 'Distribute Points on Faces', categorie: 'geometrie', col: 1, entrees: ['Mesh:geometrie', 'Selection:booleen', 'Distance Min:float', 'Density Max:float', 'Seed:entier'], sorties: ['Points:geometrie', 'Normal:vecteur', 'Rotation:rotation'] },
+    { id: 'inst', titre: 'Instance on Points', categorie: 'geometrie', col: 2, entrees: ['Points:geometrie', 'Instance:geometrie', 'Rotation:rotation'], sorties: ['Instances:geometrie'] },
+    { id: 'join', titre: 'Join Geometry', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['in.Geometry > dist.Mesh', 'dist.Points > inst.Points', 'dist.Rotation > inst.Rotation', 'inst.Instances > join.Geometry', 'in.Geometry > join.Geometry']}
+  legende="Le terrain reçoit des points, chaque point une instance orientée selon la surface, puis on remet le terrain."
+/>
+
+La **Selection** et **Density Factor** acceptent un champ : branche un masque (pente, hauteur, attribut peint) pour en mettre plus à un endroit qu'à un autre, voir [[densite-par-masque]]. Les points sortent avec un attribut `id`, qui garde stable l'[[aleatoire-graine|aléatoire]] des étapes suivantes.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="PCG › Surface Sampler">
+
+Dans un graphe **PCG**, **Surface Sampler** sème des points sur une surface (souvent le Landscape) avec *Points Per Squared Meter*, une *Looseness* qui règle l'écart à la grille et une seed. Ce n'est pas un Poisson Disk exact : pour éviter les chevauchements, on enchaîne avec **Self Pruning**, qui retire les points trop proches selon leur taille. **Static Mesh Spawner** pose ensuite un mesh sur chaque point.
+
+</Logiciel>
+<Logiciel id="code">
+
+La même méthode, en Python : un nombre de points par triangle selon son aire, puis un tirage dans le triangle.
+
+```python
+import random
+
+def aire(a, b, c):
+    ab = [b[k] - a[k] for k in range(3)]
+    ac = [c[k] - a[k] for k in range(3)]
+    x = ab[1] * ac[2] - ab[2] * ac[1]
+    y = ab[2] * ac[0] - ab[0] * ac[2]
+    z = ab[0] * ac[1] - ab[1] * ac[0]
+    return 0.5 * (x * x + y * y + z * z) ** 0.5
+
+def distribuer(triangles, densite, graine=0):
+    rng = random.Random(graine)
+    points = []
+    for a, b, c in triangles:
+        attendu = aire(a, b, c) * densite
+        for _ in range(int(attendu + rng.random())):   # l'arrondi est tiré au sort
+            u, v = rng.random(), rng.random()
+            if u + v > 1:
+                u, v = 1 - u, 1 - v
+            points.append(tuple(a[k] + u * (b[k] - a[k]) + v * (c[k] - a[k]) for k in range(3)))
+    return points
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Une pelouse sans trous
+
+Poisson Disk avec une Distance Min proche de la taille d'une touffe et une Density Max assez forte pour saturer la surface. Instance on Points pose une touffe par point, avec la sortie Rotation pour suivre le relief. Varie ensuite taille et rotation, voir [[variation-instances]].
+
+### Des arbres qui ne se touchent pas
+
+Distance Min égale au diamètre de la couronne : deux troncs ne peuvent plus pousser l'un dans l'autre. Garde une Density Max plus faible pour laisser des clairières.
+
+### Moins de cailloux dans les pentes
+
+Calcule la pente avec la normale (1 moins sa composante Z) et branche un Map Range inversé dans Density Factor : les cailloux s'accumulent sur le plat, comme dans la réalité.
+
+## Pièges courants
+
+- **Rien n'apparaît** : la densité est trop faible pour la taille de l'objet, ou l'objet a une échelle non appliquée. La densité est en points par m² de la géométrie, avant l'échelle de l'objet.
+- **Des paquets et des trous** : c'est le comportement normal du mode Random. Passe en Poisson Disk, ou augmente simplement la densité si l'œil ne doit pas le voir.
+- **Poisson Disk ne donne pas assez de points** : Density Max limite le nombre de candidats. Monte-la jusqu'à ce que le nombre de points ne bouge plus, c'est le maximum possible pour cette Distance Min.
+- **Tout change quand je retouche le terrain** : les points dépendent des triangles. Ajouter une subdivision redistribue tout ; fixe la topologie avant de régler le scatter.
+- **Trop de points pour le viewport** : des centaines de milliers de points instanciés restent légers, mais réalisés ils deviennent lourds, voir [[instances]].
+
+## Mini-défi
+
+Dans le module, pose **au moins 60 points** sans qu'aucune paire soit à moins de **0,3 m**. En Random, est-ce possible ? Observe la ligne « les deux points les plus proches » quand tu changes de mode.
