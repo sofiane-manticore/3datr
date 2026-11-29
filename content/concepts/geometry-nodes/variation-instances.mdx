@@ -1,25 +1,125 @@
 ---
 slug: variation-instances
 titre: "Variation d'instances (rotation, échelle, choix de modèle)"
-statut: brouillon
+statut: publie
 domaine: geometry-nodes
 chapitre: scatter-instances
 ordre: 4
 niveau: facile
-logiciels: [gn]
-nodes: [Random Value, Rotate Instances, Scale Instances, Collection Info > Pick Instance]
+logiciels: [gn, blender-shader, unreal-material]
+nodes: [Random Value, Rotate Instances, Scale Instances, Collection Info > Pick Instance, Instance on Points > Instance Index, Align Rotation to Vector, PerInstanceRandom]
+usages: [scatter, terrain]
+nature: recette
 resume: "Varier rotation, échelle et modèle de chaque instance pour casser la répétition."
+description: >
+  Un scatter où chaque copie est identique se repère immédiatement : l'œil humain détecte les
+  répétitions bien mieux que n'importe quel autre défaut. Pour qu'un champ de rochers ou une forêt
+  ait l'air naturel, chaque instance reçoit sa propre petite différence. La rotation autour de
+  l'axe vertical est la plus efficace : un rocher tourné au hasard ne ressemble plus à son voisin,
+  et cela ne coûte rien. L'échelle vient ensuite, tirée entre un minimum et un maximum, avec
+  éventuellement un léger étirement par axe pour que les formes ne soient pas toutes homothétiques.
+  Une petite inclinaison casse les verticales trop parfaites. Enfin, une collection de plusieurs
+  modèles, choisis par Pick Instance, multiplie la variété : trois rochers bien variés valent mieux
+  qu'un seul parfait. Chaque canal doit avoir son propre tirage aléatoire, avec une seed
+  différente, sinon les plus gros objets sont aussi toujours les plus tournés. Et le choix du
+  modèle doit être aléatoire lui aussi : par défaut, Instance Index suit l'ordre des points, ce qui
+  donne A, B, C, A, B, C et des diagonales visibles. Tout reste reproductible grâce aux graines,
+  et tout reste léger, car ce sont toujours des instances : seules leurs matrices changent. La
+  teinte peut varier aussi, dans le matériau, avec un nombre aléatoire par instance.
 questions:
   - les arbres se ressemblent tous
   - tourner chaque copie au hasard
   - choisir un modèle aléatoire par point
   - taille différente pour chaque rocher
   - casser la répétition
-synonymes: [random rotation, random scale, variation, pick instance, collection info, aléatoire par instance]
-effets: [forêt naturelle, variété, scatter crédible]
+  - pick instance fait des rayures
+  - les gros objets sont toujours les plus tournés
+  - varier la couleur de chaque instance
+synonymes: [random rotation, random scale, variation, pick instance, collection info, aléatoire par instance, instance index, rotation aléatoire, échelle aléatoire]
+effets: [forêt naturelle, variété, scatter crédible, champ de rochers]
 prerequis: [instances, aleatoire-graine]
 suites: []
 alternatives: []
-module: null
-idee_module: "Curseurs d'aléatoire par canal sur une collection de rochers"
+module: VariationInstancesPlayground
+temps: 10
 ---
+
+## Intuition
+
+Pose cent fois le même rocher au même angle : on dirait du papier peint. Tourne chacun d'un angle au hasard, change un peu leur taille, pioche parmi trois modèles, et le cerveau ne trouve plus de motif. Chaque **canal** (rotation, échelle, modèle) est un petit levier ; c'est leur combinaison qui fait le naturel.
+
+Chaque levier a besoin de **son propre dé**. Si un seul tirage pilote la taille et la rotation à la fois, les deux varient ensemble et un nouveau motif apparaît.
+
+## La formule
+
+Pour l'instance $i$, chaque canal tire son nombre $u_{i,c} = h(\text{ID}_i, \col{rose}{s}, c)$ avec un numéro de canal $c$ différent :
+
+$$
+\col{jaune}{k_i} = k_{\min} + (k_{\max} - k_{\min})\,u_{i,0}
+\qquad
+\col{vert}{\theta_i} = \theta_{\max}\,u_{i,1}
+\qquad
+\text{modèle}_i = \lfloor 3\,u_{i,2} \rfloor
+$$
+
+L'étirement multiplie chaque axe par $1 + \col{orange}{e}\,(2u_{i,c} - 1)$, l'inclinaison tourne en X et Y d'au plus $\col{violet}{\varphi}$. Avec Pick Instance sans Random Value, le modèle vaut $\text{ID}_i \bmod 3$ : A, B, C, A, B, C…
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Instance on Points › Pick Instance">
+
+Une Collection Info de trois rochers, avec **Separate Children** coché, branchée dans Instance on Points avec **Pick Instance** coché. Un Random Value **Integer** de 0 à 2 dans *Instance Index*, un Random Value **Vector** dans *Rotation* (Z de 0 à 2π) et un Random Value **Float** dans *Scale*, chacun avec sa seed.
+
+<NodeTree
+  nodes={[
+    { id: 'col', titre: 'Collection Info', categorie: 'entree', col: 0, sorties: ['Instances:geometrie'] },
+    { id: 'ri', titre: 'Random Value (Integer)', categorie: 'convertisseur', col: 0, entrees: ['Min:entier', 'Max:entier', 'Seed:entier'], sorties: ['Value:entier'] },
+    { id: 'rr', titre: 'Random Value (Vector)', categorie: 'convertisseur', col: 1, entrees: ['Min:vecteur', 'Max:vecteur', 'Seed:entier'], sorties: ['Value:vecteur'] },
+    { id: 'rs', titre: 'Random Value (Float)', categorie: 'convertisseur', col: 1, entrees: ['Min', 'Max', 'Seed:entier'], sorties: ['Value'] },
+    { id: 'inst', titre: 'Instance on Points', categorie: 'geometrie', col: 2, entrees: ['Points:geometrie', 'Instance:geometrie', 'Pick Instance:booleen', 'Instance Index:entier', 'Rotation:rotation', 'Scale:vecteur'], sorties: ['Instances:geometrie'] },
+  ]}
+  liens={['col.Instances > inst.Instance', 'ri.Value > inst.Instance Index', 'rr.Value > inst.Rotation', 'rs.Value > inst.Scale']}
+  legende="Seeds 0, 1 et 2 : trois tirages indépendants. Le Vector de rotation est converti en rotation d'Euler tout seul."
+/>
+
+Pour poser les objets sur une pente, garde la sortie *Rotation* de Distribute Points on Faces dans Instance on Points, puis ajoute la rotation aléatoire avec **Rotate Instances** en espace *Local* : chaque objet tourne autour de sa propre normale. **Scale Instances** accepte un vecteur pour étirer différemment chaque axe.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Object Info › Random">
+
+La couleur varie dans le matériau : **Object Info › Random** donne un nombre de 0 à 1 différent pour chaque instance. Branche-le dans un Color Ramp étroit, ou dans un Hue/Saturation/Value avec une faible amplitude, pour que chaque rocher soit un peu plus clair ou plus chaud que son voisin.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="PerInstanceRandom · PCG">
+
+Le **foliage** d'Unreal propose directement *Random Yaw*, *Scale X/Y/Z* min et max et *Random Pitch Angle*. Dans **PCG**, **Transform Points** applique des plages aléatoires de position, rotation et échelle, et **Static Mesh Spawner** choisit un mesh par point selon des poids. Dans le matériau, **PerInstanceRandom** fait varier la teinte de chaque instance.
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### L'ordre d'importance
+
+Commence par la **rotation Z** (de 0 à 360°), c'est ce qui casse le plus la répétition pour le moins d'effort. Puis l'**échelle**, dans une plage modeste (0,7 à 1,3). Puis **plusieurs modèles**. L'étirement et l'inclinaison viennent en dernier, à petites doses.
+
+### Plus de petits que de gros
+
+Dans la nature, les petits cailloux sont plus nombreux que les gros. Passe le Random Value de l'échelle dans un Math › Power (exposant 2 ou 3) avant le Map Range : la plupart des valeurs restent proches du minimum, quelques-unes seulement atteignent le maximum.
+
+### Des herbes qui suivent le vent
+
+Une inclinaison aléatoire faible, plus une inclinaison commune dans la direction du vent, donne une prairie couchée de façon crédible.
+
+## Pièges courants
+
+- **Rayures et diagonales** : Pick Instance sans Random Value suit l'ID des points, donc A, B, C, A, B, C. C'est le preset « Rayures » du module. Branche un Random Value Integer dans Instance Index.
+- **Une seule seed pour tout** : taille et rotation liées, les plus gros sont aussi les plus tournés. Une seed par canal.
+- **Pick Instance oublié** : sans lui, toute la collection est posée sur chaque point, les trois rochers les uns dans les autres.
+- **Max inférieur à Min** : Random Value tire quand même entre les deux, mais la plage est à l'envers et le résultat surprend quand on la modifie ensuite.
+- **Rotation en degrés** : Random Value tire des radians. Pour une rotation complète, Max vaut 2π (6,283), pas 360.
+
+## Mini-défi
+
+Dans le module, casse la répétition : des rochers de **0,6 à 1,4** au moins, une rotation Z **complète** et un **modèle tiré au hasard** pour chaque point. Passe ensuite le modèle sur « Index » et cherche les diagonales.
