@@ -51,6 +51,7 @@ export function CarteLocale() {
   const [vise, setVise] = useState<string | null>(null)
   const vus = useVus()
   const zone = useRef<HTMLDivElement>(null)
+  const grille = useRef<HTMLDivElement>(null)
   const blocs = useRef(new Map<string, HTMLElement>())
   const [traits, setTraits] = useState<Trait[]>([])
   const [taille, setTaille] = useState({ l: 0, h: 0 })
@@ -114,7 +115,10 @@ export function CarteLocale() {
       t.push({ de: a, vers: b, d: `M${x0} ${ra.y} C${x0 + m} ${ra.y} ${x1 - m} ${rb.y} ${x1} ${rb.y}` })
     }
     setTraits(t)
-    setTaille({ l: z.scrollWidth, h: z.scrollHeight })
+    // Taille prise sur la grille, jamais sur la zone : le calque des flèches ne doit pas agrandir ce qu'il mesure,
+    // sinon il garderait la taille de l'affichage à 2 pas après retour à 1 pas (barres de défilement fantômes).
+    const gr = grille.current
+    setTaille({ l: gr?.offsetWidth ?? 0, h: gr?.offsetHeight ?? 0 })
   }, [d, colonneDe])
 
   useLayoutEffect(() => {
@@ -123,6 +127,7 @@ export function CarteLocale() {
     if (!z) return
     const ro = new ResizeObserver(mesurer)
     ro.observe(z)
+    if (grille.current) ro.observe(grille.current)
     return () => ro.disconnect()
   }, [mesurer])
 
@@ -218,7 +223,7 @@ export function CarteLocale() {
         <p className="mt-3 text-sm text-doux">Ce concept ne demande aucun prérequis et n'en ouvre pas encore d'autre : c'est un point de départ.</p>
       ) : (
         <div ref={zone} className="relative mt-4 overflow-x-auto pb-1">
-          <svg className="pointer-events-none absolute top-0 left-0" width={taille.l} height={taille.h} aria-hidden="true">
+          <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={taille.l} height={taille.h} aria-hidden="true">
             <defs>
               <marker id="fleche-locale" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
                 <path d="M0 0 8 4 0 8z" fill="context-stroke" />
@@ -242,6 +247,7 @@ export function CarteLocale() {
             })}
           </svg>
           <div
+            ref={grille}
             className="relative grid gap-x-4 sm:gap-x-8"
             style={{ gridTemplateColumns: `repeat(${colonnes.length}, minmax(6rem, 1fr))` }}
           >
