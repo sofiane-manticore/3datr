@@ -1,25 +1,173 @@
 ---
 slug: map-range
 titre: "Map Range (remapper une plage)"
-statut: brouillon
+statut: publie
 domaine: interpolation
 chapitre: interpolation-remapping
 ordre: 2
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Map Range, RemapValueRange, Fit]
+nodes: [Map Range, RemapValueRange, Remap, Fit, Map Range Clamped]
+usages: [materiaux, terrain, scatter, vfx, stylise, ui-technique]
+nature: fondamental
 resume: "Transforme une plage de valeurs en une autre, par exemple une hauteur de 2 à 10 mètres en un facteur de 0 à 1."
+description: >
+  Map Range prend une valeur qui vit entre deux bornes et la déplace entre deux autres bornes,
+  en gardant sa position relative. Une hauteur de 6 mètres sur une plage de 2 à 10 mètres est
+  à mi-chemin : remappée vers 0 à 1, elle donne 0,5. C'est l'outil qu'on branche entre un
+  signal brut et l'endroit où on l'utilise. Un bruit sort entre −1 et 1 alors qu'un facteur de
+  mélange attend 0 à 1 ; une position Z en mètres doit devenir un masque ; un angle en degrés
+  doit piloter une couleur. Dans Blender, le node Map Range existe dans Geometry Nodes et dans
+  le Shader Editor, avec quatre interpolations : linéaire, en paliers, Smooth Step et Smoother
+  Step, plus une case Clamp qui empêche le résultat de sortir de la plage d'arrivée. Dans
+  Unreal, on le construit avec Subtract, Divide et Lerp, ou avec la fonction RemapValueRange ;
+  en Blueprint, ce sont Map Range Clamped et Map Range Unclamped. En code, c'est une
+  soustraction, une division et un lerp. À l'écran, resserrer la plage d'entrée augmente le
+  contraste d'un masque, inverser la plage de sortie inverse un dégradé, et déplacer les
+  bornes choisit où commence et où finit une transition : neige à partir d'une altitude,
+  usure sur les arêtes, couleur selon la vitesse d'une particule.
 questions:
   - convertir une valeur d'une échelle à une autre
   - ma texture va de -1 à 1 et je veux 0 à 1
   - remapper une hauteur en couleur
   - contrôler où commence et finit un dégradé
   - adapter la plage d'un bruit
-synonymes: [map range, remap, fit, range mapping, convertir une plage, RemapValueRange]
-effets: [masques de hauteur, contraste de bruit]
+  - augmenter le contraste d'un masque
+  - inverser un dégradé noir et blanc
+  - équivalent du node map range dans unreal
+  - fonction fit de houdini dans blender
+synonymes: [map range, remap, fit, range mapping, convertir une plage, RemapValueRange, remapper, rescale]
+effets: [masques de hauteur, contraste de bruit, dégradé inversé, neige selon l'altitude, couleur selon la vitesse]
 prerequis: [lerp, inverse-lerp]
 suites: []
 alternatives: []
-module: null
-idee_module: "Deux plages éditables sur des règles, modes clamp, stepped et smooth"
+module: MapRangePlayground
+temps: 10
 ---
+
+## Intuition
+
+Imagine deux règles posées l'une au-dessus de l'autre. Sur celle du haut, tu marques deux repères : le début et la fin de ce que tu as. Sur celle du bas, deux autres repères : le début et la fin de ce que tu veux. Map Range tend des fils élastiques entre les deux : une valeur placée au tiers des repères du haut tombe au tiers des repères du bas.
+
+C'est un changement d'unité, comme passer des degrés Celsius aux Fahrenheit. Rien n'est inventé : on étire, on décale et parfois on retourne la plage, mais l'ordre des valeurs reste le même.
+
+## La formule
+
+Avec la valeur $\col{rose}{x}$, la plage d'entrée $[\col{orange}{a}, \col{rouge}{b}]$ et la plage de sortie $[\col{bleu}{c}, \col{violet}{d}]$, on fait deux étapes. D'abord un [[inverse-lerp]] pour savoir **où** se trouve $\col{rose}{x}$, en pourcentage :
+
+$$
+\col{vert}{t} = \frac{\col{rose}{x} - \col{orange}{a}}{\col{rouge}{b} - \col{orange}{a}}
+$$
+
+Puis un [[lerp]] pour reporter ce pourcentage sur la nouvelle plage :
+
+$$
+\text{résultat} = \col{bleu}{c} + \col{vert}{t}\,(\col{violet}{d} - \col{bleu}{c})
+$$
+
+$\col{vert}{t}$ vaut 0 quand $\col{rose}{x} = \col{orange}{a}$ et 1 quand $\col{rose}{x} = \col{rouge}{b}$. Hors de la plage d'entrée, $\col{vert}{t}$ sort de 0…1 et le résultat dépasse : c'est ce que **Clamp** empêche. Les modes *Smooth Step* et *Smoother Step* remplacent $\col{vert}{t}$ par une courbe en S (voir [[step-smoothstep]]), et *Stepped Linear* l'arrondit à l'étage inférieur pour faire des paliers.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Utilities › Math › Map Range">
+
+Ajoute un node **Map Range** (Shift A, *Utilities › Math*). Les entrées *From Min* et *From Max* décrivent ce que tu as, *To Min* et *To Max* ce que tu veux. Le menu du haut choisit le type de donnée (*Float* ou *Vector*, qui remappe X, Y et Z séparément) et l'interpolation.
+
+Exemple : un masque qui vaut 0 en dessous de 2 m et 1 au-dessus de 10 m, rangé dans un attribut pour la distribution de points ou le shader.
+
+<NodeTree
+  nodes={[
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'sep', titre: 'Separate XYZ', categorie: 'convertisseur', col: 1, entrees: ['Vector:vecteur'], sorties: ['X', 'Y', 'Z'] },
+    { id: 'map', titre: 'Map Range', categorie: 'convertisseur', col: 2, entrees: ['Value', 'From Min', 'From Max', 'To Min', 'To Max'], sorties: ['Result'] },
+    { id: 'store', titre: 'Store Named Attribute', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Value'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['pos.Position > sep.Vector', 'sep.Z > map.Value', 'map.Result > store.Value']}
+  legende="From Min = 2, From Max = 10, To Min = 0, To Max = 1, Clamp coché : la hauteur devient un masque de 0 à 1."
+/>
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Converter › Map Range">
+
+Même node, rangé dans *Converter*. Classique : une **Noise Texture** sort environ entre 0,3 et 0,7. Branche son *Fac* dans Map Range avec *From Min* 0,35 et *From Max* 0,65 : le bruit occupe enfin toute la plage noir-blanc avant d'arriver dans un **Color Ramp** ou un *Mix*.
+
+<NodeTree
+  nodes={[
+    { id: 'noise', titre: 'Noise Texture', categorie: 'texture', col: 0, entrees: ['Vector:vecteur', 'Scale'], sorties: ['Fac', 'Color:couleur'] },
+    { id: 'map', titre: 'Map Range', categorie: 'convertisseur', col: 1, entrees: ['Value', 'From Min', 'From Max', 'To Min', 'To Max'], sorties: ['Result'] },
+    { id: 'mix', titre: 'Mix', categorie: 'couleur', col: 2, entrees: ['Factor', 'A:couleur', 'B:couleur'], sorties: ['Result:couleur'] },
+  ]}
+  liens={['noise.Fac > map.Value', 'map.Result > mix.Factor']}
+  legende="Resserrer From Min et From Max augmente le contraste du bruit."
+/>
+
+</Logiciel>
+<Logiciel id="unreal-material" node="RemapValueRange · Subtract › Divide › Lerp">
+
+Le Material Editor n'a pas de node « Map Range » natif. La version sûre se construit en trois nodes : **Subtract** (x − a), **Divide** (par b − a), puis **Lerp** avec c en A, d en B et le résultat en Alpha. Ajoute un **Saturate** avant le Lerp pour l'équivalent de Clamp : c'est gratuit sur GPU.
+
+La fonction de matériau **RemapValueRange** fait la même chose en un node (Input, Input Low, Input High, Target Low, Target High). En **Blueprint** et en Niagara, cherche **Map Range Clamped** et **Map Range Unclamped**.
+
+```hlsl
+// Custom node : Map Range avec Clamp
+float t = saturate((x - a) / (b - a));
+return lerp(c, d, t);
+```
+
+</Logiciel>
+<Logiciel id="code">
+
+Aucun langage de shader ne l'a en natif : on l'écrit une fois et on le garde sous la main.
+
+```glsl
+float mapRange(float x, float a, float b, float c, float d) {
+    float t = clamp((x - a) / (b - a), 0.0, 1.0);  // retire clamp pour la version libre
+    return mix(c, d, t);
+}
+```
+
+```python
+def map_range(x, a, b, c, d, clamp=True):
+    t = (x - a) / (b - a) if b != a else 0.0
+    if clamp:
+        t = min(max(t, 0.0), 1.0)
+    return c + t * (d - c)
+
+print(map_range(6, 2, 10, 0, 1))  # 0.5
+```
+
+Ailleurs : `fit()` (borné) et `efit()` (libre) en VEX dans Houdini, le node **Remap** dans le Shader Graph de Unity (non borné), `remap()` dans Godot, `numpy.interp(x, [a, b], [c, d])` en Python (borné).
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Masque d'altitude pour la neige ou la végétation
+
+Lis la position Z, remappe-la avec *From Min* à l'altitude où la neige commence et *From Max* à celle où elle recouvre tout, *To* de 0 à 1 avec Clamp. Le masque sert de densité dans **Distribute Points on Faces** ou de facteur de mélange dans le shader. Passe en *Smooth Step* pour une lisière sans cassure, ou multiplie-le par le masque de [[produit-scalaire|pente]] pour ne garder que les surfaces à plat.
+
+### Recadrer un bruit avant un Color Ramp
+
+Les textures de bruit occupent rarement toute la plage de 0 à 1. Un Map Range qui resserre l'entrée sur la plage réellement utilisée donne un contraste franc et prévisible, et le [[float-curve-color-ramp|Color Ramp]] qui suit n'a plus besoin de curseurs écrasés au milieu. Pour un bruit signé (de −1 à 1, comme un sinus ou une composante de normale), *From* −1…1 vers *To* 0…1 suffit.
+
+### Piloter une couleur ou une taille par une donnée physique
+
+Vitesse d'une particule, distance à la caméra, âge d'une instance : on remappe la plage utile (par exemple 0 à 20 m/s) vers 0…1 et on lit une rampe de couleurs, ou vers 0,2…1,5 pour l'échelle des instances. Inverser *To Min* et *To Max* fait l'inverse sans node supplémentaire : les objets lointains rétrécissent au lieu de grossir.
+
+## Pièges courants
+
+- **From Min égal à From Max** : la plage d'entrée est vide, la division par zéro est évitée et Blender renvoie *To Min* partout. Un masque uniformément noir vient souvent de deux bornes identiques.
+- **Oublier Clamp** : sans lui, une valeur hors de la plage d'entrée donne un facteur au-delà de 0…1. Dans un *Mix* ou un *Lerp*, cela extrapole les couleurs (teintes saturées, valeurs négatives, émission qui explose).
+- **Clamp inutile en Smooth Step** : *Smooth Step* et *Smoother Step* sont toujours bornés, la case Clamp disparaît d'ailleurs de l'interface dans ces modes.
+- **Unités** : Blender travaille en mètres, Unreal en centimètres. Une plage de 2 à 10 copiée telle quelle dans Unreal couvre 8 cm au lieu de 8 m.
+- **Plage d'entrée devinée** : avant de remapper un bruit ou un attribut, mesure ses vraies bornes (le Spreadsheet de Blender, un *Attribute Statistic*, ou un Map Range branché sur l'émission) au lieu de supposer 0…1.
+
+<Encadre type="astuce">
+Mettre *To Min* à 1 et *To Max* à 0 inverse le résultat : c'est un « 1 − x » qui garde en plus le recadrage. Mettre *From Min* plus grand que *From Max* fait la même chose côté entrée.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, laisse la sortie de 0 à 1 et règle la plage d'entrée pour que la valeur 0,4 donne 0 et que 0,6 donne 1. Le masque gagne cinq fois plus de contraste : regarde comment les fils s'écartent sur la règle du bas, puis décoche Clamp et observe ce qui arrive aux valeurs hors de la plage.
