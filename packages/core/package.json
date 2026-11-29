@@ -16,6 +16,10 @@
     "./liens": {
       "types": "./dist/liens.d.ts",
       "default": "./dist/liens.js"
+    },
+    "./recherche": {
+      "types": "./dist/recherche.d.ts",
+      "default": "./dist/recherche.js"
     }
   },
   "scripts": {
@@ -23,6 +27,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "minisearch": "^7.2.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {

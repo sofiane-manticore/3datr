@@ -4,7 +4,8 @@ import type { NoeudGraphe } from '@3datr/core'
 import { LIBELLES_NIVEAUX } from '@3datr/core/sections'
 import { Anneaux, PastilleDomaine } from '../concept/Pastilles'
 import type { Focus } from './dessin'
-import { type GrapheCarte, rechercher } from './graphe'
+import { useRecherche } from '../recherche/useRecherche'
+import type { GrapheCarte } from './graphe'
 
 interface Props {
   g: GrapheCarte
@@ -66,9 +67,13 @@ export function Interface(p: Props) {
 function Recherche({ g, onChoix }: { g: GrapheCarte; onChoix: (slug: string) => void }) {
   const [q, setQ] = useState('')
   const [actif, setActif] = useState(0)
-  const resultats = useMemo(() => rechercher(g.noeuds, q), [g, q])
+  // Même moteur que la barre Ctrl+K : mots tolérants tout de suite, puis le sens via l'API.
+  const { resultats: trouves, choisir: noterClic } = useRecherche(q, 8)
+  const parSlug = useMemo(() => new Map(g.noeuds.map((n) => [n.slug, n])), [g])
+  const resultats = trouves.flatMap((r) => (parSlug.has(r.slug) ? [parSlug.get(r.slug)!] : []))
   const couleur = new Map(g.domaines.map((d) => [d.slug, d.couleur]))
   const choisir = (n: NoeudGraphe) => {
+    noterClic(n.slug)
     onChoix(n.slug)
     setQ('')
   }

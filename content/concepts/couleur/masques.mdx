@@ -7,6 +7,16 @@ chapitre: retouche-compositing
 ordre: 3
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
+nodes: [Mix > Factor, Math > Multiply, Math > Maximum, Color Ramp, Lerp Alpha]
+resume: "Un masque est une valeur entre 0 et 1 qui dit où appliquer un effet, et on les combine par multiplication, addition ou max."
+questions:
+  - mettre de la mousse seulement à certains endroits
+  - combiner deux masques
+  - contrôler où apparaît un effet
+  - mélanger deux textures avec un masque
+  - masque de saleté
+synonymes: [mask, masque, alpha mask, combiner des masques, Mix factor, weight]
+effets: [mousse, rouille, neige, mélange de matériaux]
 prerequis: [step-smoothstep, modes-fusion]
 suites: []
 alternatives: []

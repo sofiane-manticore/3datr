@@ -4,12 +4,15 @@ import { join, normalize, resolve, sep } from 'node:path'
 import { construireApp, type Contexte } from './app.js'
 import { chargerCatalogue, trouverCatalogue } from './catalogue.js'
 import { closeMongo, connectMongo } from './db.js'
-import { chargerVecteurs, synchroniserAuDemarrage } from './demarrage.js'
+import { chargerVecteurs, synchroniserAuDemarrage, vecteursActives } from './demarrage.js'
+import { vectoriseurLocal } from './vecteurs.js'
 
 const port = Number(process.env.PORT ?? 3000)
 const webDist = resolve(process.env.WEB_DIST ?? 'apps/web/dist/client')
 
 const ctx: Contexte = { index: null, db: null, vecteurs: { modele: null, parSlug: new Map() }, sync: { etat: 'attente' } }
+// /api/search vectorise les requêtes avec le même modèle que les concepts.
+if (vecteursActives()) ctx.vectoriseur = vectoriseurLocal
 const erreursDemarrage: { err: unknown; msg: string }[] = []
 
 const cheminCatalogue = trouverCatalogue(webDist)
@@ -76,5 +79,7 @@ await app.listen({ port, host: '0.0.0.0' })
 // Après l'écoute : les vecteurs déjà en base servent tout de suite, puis sync-content met à jour.
 if (ctx.db) {
   await chargerVecteurs(ctx.db, ctx).catch((err) => app.log.warn({ err }, 'vecteurs non chargés'))
-  void synchroniserAuDemarrage(ctx, app.log)
+  await synchroniserAuDemarrage(ctx, app.log)
+  // Modèle chargé d'avance : la première recherche par le sens ne paie pas les quelques secondes de chargement.
+  if (ctx.vectoriseur && ctx.vecteurs.parSlug.size) ctx.vectoriseur().catch((err) => app.log.warn({ err }, 'modèle de recherche non chargé'))
 }

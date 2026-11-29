@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cadrer, versCarte, versEcran, zoomerAutour } from '../src/carte/camera'
-import { ancetres, indexerGraphe, rechercher } from '../src/carte/graphe'
+import { ancetres, indexerGraphe } from '../src/carte/graphe'
 
 const n = (slug: string, x = 0, y = 0) => ({ slug, titre: slug, domaine: 'd', chapitre: 'c', niveau: 'facile' as const, statut: 'brouillon' as const, poids: 0, x, y })
 
@@ -40,11 +40,6 @@ describe('graphe de la carte', () => {
   it('remonte tous les prérequis, directs et indirects', () => {
     expect([...ancetres(g, 'c')].sort()).toEqual(['a', 'b'])
     expect(ancetres(g, 'a').size).toBe(0)
-  })
-  it('cherche sans tenir compte des accents', () => {
-    g.noeuds[3]!.titre = 'Produit scalaire (Dot Product)'
-    expect(rechercher(g.noeuds, 'SCALAIRE').map((x) => x.slug)).toEqual(['produit-scalaire'])
-    expect(rechercher(g.noeuds, 'prôduit').map((x) => x.slug)).toEqual(['produit-scalaire'])
   })
 })
 

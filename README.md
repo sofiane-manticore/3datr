@@ -45,6 +45,7 @@ de vérité : il est chargé en mémoire au démarrage, et MongoDB n'en garde qu
 | `GET /api/concept-of-the-day` | Concept du jour, le même pour tous, change à minuit (Paris) |
 | `GET /api/concepts/:slug/similaires?n=6` | Concepts les plus proches par le sens (vecteurs) |
 | `GET/PUT/DELETE /api/progress` | Progression du visiteur : lire, fusionner (`{concepts:[{slug, vu, defi, favori}]}`), oublier |
+| `GET /api/search?q=&n=8` | Recherche hybride : mots (MiniSearch) + sens (vecteurs e5), fusion RRF, extrait surligné |
 | `POST /api/events` | Journal : `recherche`, `clic-resultat`, `vue`, `defi` (un objet ou `{evenements:[…]}`) |
 | `POST /api/feedback` | « Cette page t'a aidé ? » (`utile`) et signalement d'erreur (`message`) |
 | `GET /api/feedback` | Liste des retours, avec `Authorization: Bearer $ADMIN_TOKEN` |
