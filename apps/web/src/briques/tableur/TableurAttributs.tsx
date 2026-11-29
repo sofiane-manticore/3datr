@@ -30,6 +30,7 @@ export function TableurAttributs({
   colorerPar,
   taille = 2,
   surimpression,
+  children,
 }: {
   positions: Vec3[]
   colonnes: ColonneAttribut[]
@@ -40,6 +41,8 @@ export function TableurAttributs({
   colorerPar?: string
   taille?: number
   surimpression?: ReactNode
+  /** Objets 3D en plus des points (flèches de normales…), dans le même repère. */
+  children?: ReactNode
 }) {
   const [actif, setActif] = useState<number | null>(null)
   const [source, setSource] = useState<'table' | 'vue'>('table')
@@ -80,6 +83,7 @@ export function TableurAttributs({
         <Scene3D taille={taille} surimpression={surimpression}>
           <Points positions={positions} actif={actif} valeurs={champ?.valeurs as number[] | undefined} couleur={champ?.couleur} onSurvol={(i) => (setSource('vue'), setActif(i))} />
           {aretes.length > 0 && <Fil positions={positions} aretes={aretes} />}
+          {children}
           {actif !== null && positions[actif] && (
             <Etiquette position={[positions[actif][0], positions[actif][1], positions[actif][2] + 0.22]} couleur="accent">
               {actif}
