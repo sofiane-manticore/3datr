@@ -1,25 +1,163 @@
 ---
 slug: sinus-cosinus
 titre: "Sinus et cosinus"
-statut: brouillon
+statut: publie
 domaine: fonctions
 chapitre: trigonometrie-ondes
 ordre: 1
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Math > Sine, Math > Cosine, Sine, Cosine]
+nodes: [Math > Sine, Math > Cosine, Sine, Cosine, Scene Time, Time]
+usages: [animation, scatter, vfx, materiaux]
+nature: fondamental
 resume: Les fonctions qui font tourner un point sur un cercle et produisent des oscillations douces et régulières.
+description: >
+  Le sinus et le cosinus décrivent un point qui tourne sur un cercle. Pour un angle donné, le cosinus
+  dit où se trouve le point de gauche à droite, et le sinus dit à quelle hauteur il se trouve. Les deux
+  valeurs restent toujours entre moins un et un, et quand l'angle fait un tour complet, elles reviennent
+  exactement à leur point de départ. C'est ce retour régulier qui les rend si utiles en 3D. Si l'angle
+  avance avec le temps, le sinus monte et descend sans à-coup : un objet qui flotte sur l'eau, une
+  lumière qui pulse, une branche qui se balance, un drapeau qui ondule. Si l'angle dépend de la position
+  sur un plan, on obtient des vagues ou des rayures douces dans un shader. Et si on prend le cosinus pour
+  X et le sinus pour Y, on place des points, des instances ou des sommets en cercle parfait, ce qui sert
+  à fabriquer des roues, des colonnades, des motifs radiaux ou des trajectoires d'orbite. Dans Blender,
+  les nodes Math en mode Sine et Cosine attendent un angle en radians : un tour vaut deux pi, environ
+  6,28, et non 360. Dans le Material Editor d'Unreal, les nodes Sine et Cosine ont en plus un réglage
+  de période, qui vaut 1 par défaut. Le cosinus n'est rien d'autre qu'un sinus décalé d'un quart de tour,
+  et on le retrouve caché dans le produit scalaire, l'éclairage et les rotations.
 questions:
   - faire osciller un objet de haut en bas
   - animation qui va et vient
   - placer des points sur un cercle
+  - disposer des objets en cercle geometry nodes
   - vagues douces sur un plan
   - mouvement de balancier
-synonymes: [sine, cosine, sin, cos, trigonométrie, onde sinusoïdale, oscillation]
-effets: [vagues, flottement, balancement, cercle]
+  - lumière qui pulse doucement
+  - sin dans blender ne donne pas le bon résultat
+synonymes: [sine, cosine, sin, cos, trigonométrie, onde sinusoïdale, sinusoïde, oscillation, cercle trigonométrique]
+effets: [vagues, flottement, balancement, pulsation, cercle, orbite]
 prerequis: [fonction-graphe]
 suites: []
 alternatives: []
-module: null
-idee_module: "Point qui tourne sur le cercle, ses projections tracent les deux courbes"
+module: SinusCosinusPlayground
+temps: 12
 ---
+
+## Intuition
+
+Pose un point sur un cercle et fais-le tourner. À chaque instant, on peut décrire sa position avec deux nombres : **à quelle hauteur** il est, c'est le **sinus**, et **à quelle distance à droite ou à gauche** du centre, c'est le **cosinus**. Les deux ne dépendent que de l'angle parcouru.
+
+Imagine une lampe posée au-dessus d'une grande roue : l'ombre d'une nacelle sur le sol glisse de gauche à droite et revient, c'est le cosinus. Éclaire la roue de côté, l'ombre sur le mur monte et descend, c'est le sinus. Le mouvement est doux aux extrémités et rapide au milieu, et il se répète à chaque tour, sans jamais sauter.
+
+## La formule
+
+Pour un point qui tourne d'un angle $\col{vert}{\theta}$ sur un cercle de rayon $\col{orange}{r}$ centré à l'origine :
+
+$$
+\col{bleu}{x} = \col{orange}{r}\,\cos\col{vert}{\theta} \qquad \col{rouge}{y} = \col{orange}{r}\,\sin\col{vert}{\theta}
+$$
+
+L'angle se mesure en **radians** : un tour complet vaut $2\pi \approx 6{,}28$, un quart de tour $\pi/2 \approx 1{,}57$. Trois propriétés à retenir :
+
+$$
+-1 \le \sin\col{vert}{\theta} \le 1 \qquad \sin(\col{vert}{\theta} + 2\pi) = \sin\col{vert}{\theta} \qquad \cos\col{vert}{\theta} = \sin\!\left(\col{vert}{\theta} + \tfrac{\pi}{2}\right)
+$$
+
+Les deux restent bornées, elles se répètent à chaque tour, et le cosinus est le même signal que le sinus, en avance d'un quart de tour. Enfin $\sin^2\col{vert}{\theta} + \cos^2\col{vert}{\theta} = 1$ : le point est toujours à la même distance du centre, c'est bien un cercle.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Math › Sine, Math › Cosine">
+
+Le node **Math** a deux modes dans la catégorie *Trigonometric* : **Sine** et **Cosine**. Pour placer N points en cercle, on transforme l'index de chaque point en angle (un tour divisé par N), puis on prend le cosinus pour X et le sinus pour Y.
+
+<NodeTree
+  nodes={[
+    { id: 'idx', titre: 'Index', categorie: 'entree', col: 0, sorties: ['Index:entier'] },
+    { id: 'ang', titre: 'Math (Multiply)', categorie: 'math', col: 1, entrees: ['Value', 'Value'], sorties: ['Value'] },
+    { id: 'cos', titre: 'Math (Cosine)', categorie: 'math', col: 2, entrees: ['Value'], sorties: ['Value'] },
+    { id: 'sin', titre: 'Math (Sine)', categorie: 'math', col: 2, entrees: ['Value'], sorties: ['Value'] },
+    { id: 'xyz', titre: 'Combine XYZ', categorie: 'convertisseur', col: 3, entrees: ['X', 'Y', 'Z'], sorties: ['Vector:vecteur'] },
+  ]}
+  liens={['idx.Index > ang.Value', 'ang.Value > cos.Value', 'ang.Value > sin.Value', 'cos.Value > xyz.X', 'sin.Value > xyz.Y']}
+  legende="Le second Value du Multiply vaut 2π ÷ N (6,2832 ÷ 12 pour 12 points). Le Vector va dans Set Position › Position, après un node Points de N points. Multiplie X et Y par le rayon voulu."
+/>
+
+Pour animer, branche **Scene Time › Seconds** à la place de l'index : l'angle avance tout seul pendant la lecture.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Math › Sine, Math › Cosine">
+
+Mêmes nodes **Math › Sine** et **Math › Cosine** dans le Shader Editor. Avec **Texture Coordinate › Object**, sépare X (**Separate XYZ**), multiplie-le par une fréquence, prends le sinus : tu obtiens des bandes douces qui alternent entre −1 et 1. Le Shader Editor n'a pas de node de temps : pour animer, mets un driver `#frame / 24` sur une **Value**.
+
+<Encadre type="info" titre="Wave Texture">
+La **Wave Texture** en profil *Sine* fait la même chose en un seul node, avec en plus de la distorsion. Le node Math reste plus lisible quand on veut maîtriser chaque étape.
+</Encadre>
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Sine, Cosine">
+
+Les nodes s'appellent **Sine** et **Cosine**. Attention, ils ont une propriété **Period** qui vaut **1** par défaut : l'entrée n'est alors pas en radians, une valeur de 1 fait déjà un tour complet. Mets Period à 6,2832 pour retrouver le comportement de Blender et du code.
+
+Pour un objet qui flotte : **Time** → **Sine** → **Multiply** (par l'amplitude, en centimètres) → **Append** dans Z, branché sur **World Position Offset**.
+
+</Logiciel>
+<Logiciel id="code">
+
+En GLSL et en HLSL, `sin` et `cos` prennent des radians et marchent aussi composante par composante sur un `vec3` ou un `float3`.
+
+```glsl
+// Flotter de haut en bas : 0,2 unité d'amplitude, un aller-retour par seconde
+float hauteur = 0.2 * sin(uTemps * 6.2831853);
+
+// Masque qui pulse entre 0 et 1 au lieu de −1 et 1
+float pulse = 0.5 + 0.5 * sin(uTemps * 3.0);
+```
+
+```python
+import math
+
+# 12 points sur un cercle de rayon 2
+points = [(2 * math.cos(i * math.tau / 12), 2 * math.sin(i * math.tau / 12), 0) for i in range(12)]
+
+# Blender affiche les angles en degrés, mais l'API attend des radians
+math.sin(math.radians(90))  # 1.0
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Faire flotter une bouée
+
+Ajoute à la position Z un sinus du temps : `Z + amplitude × sin(temps × vitesse)`. La bouée ralentit en haut et en bas, comme un vrai flotteur. Ajoute un cosinus de même vitesse sur la rotation X, avec une amplitude plus faible : la bouée penche en avance sur sa montée, et le mouvement paraît tout de suite plus naturel. Pour régler hauteur, vitesse et décalage, voir [[amplitude-frequence-phase]].
+
+### Disposer des objets en cercle
+
+Pour N instances, l'angle de l'instance numéro i vaut $i \times 2\pi / N$. Sa position est $(r\cos, r\sin, 0)$ : c'est le node tree de l'onglet Geometry Nodes. Une colonnade, les rayons d'une roue, des bougies autour d'un gâteau, les pétales d'une fleur. Pour qu'elles regardent toutes le centre, la rotation Z de chaque instance est simplement l'angle plus un demi-tour.
+
+### Vagues sur un plan
+
+Dans un shader ou dans Geometry Nodes, prends `sin(X × fréquence + temps)` comme hauteur : des vagues parallèles qui avancent. Remplace X par la distance au centre, et ce sont des ronds dans l'eau. Additionne deux ou trois sinus de directions et de fréquences différentes pour casser la régularité, c'est le principe de la [[somme-ondes|somme d'ondes]].
+
+### Lumière qui pulse
+
+Le sinus va de −1 à 1, mais une intensité ou un masque doit rester entre 0 et 1. La formule `0,5 + 0,5 × sin(temps)` fait la conversion, sinon un **Map Range** de −1…1 vers 0…1 ([[map-range]]). Branche le résultat sur la force d'émission.
+
+## Pièges courants
+
+- **Degrés au lieu de radians** : `sin(90)` ne vaut pas 1 mais environ 0,89. Blender affiche les rotations en degrés dans l'interface, mais le node Math, le code et les shaders calculent en radians. Utilise le node **Math › To Radians** ou multiplie par $\pi/180$.
+- **La période de 1 dans Unreal** : les nodes Sine et Cosine d'Unreal font un tour pour une entrée de 1, pas de 6,28. Un matériau copié depuis Blender ondule alors 6,28 fois trop vite.
+- **Des valeurs négatives** : la moitié du temps, le sinus est sous zéro. En couleur, c'est du noir écrêté ; en échelle, l'objet se retourne. Remappe vers 0…1 ou passe par un **Clamp** si ce n'est pas voulu.
+- **Le cercle tourne dans le mauvais sens** : avec cos pour X et sin pour Y, le point tourne dans le sens inverse des aiguilles d'une montre vu de dessus. Échange sin et cos, ou mets un signe moins sur l'angle, pour l'autre sens.
+- **Un tremblement au bout de plusieurs heures** : un temps très grand perd sa précision en virgule flottante et le sinus se met à saccader. Garde l'angle dans un seul tour avec un modulo de $2\pi$ (voir [[precision-flottants]]).
+
+<Encadre type="astuce">
+Le cosinus est un sinus avec un quart de tour d'avance. Pour désynchroniser deux objets qui oscillent, il suffit de donner à l'un `sin(t)` et à l'autre `cos(t)`.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, trouve un angle où le **sinus et le cosinus ont exactement la même valeur**. Combien de solutions y a-t-il sur un tour complet ? Regarde où tombe le point sur le cercle à chaque fois.

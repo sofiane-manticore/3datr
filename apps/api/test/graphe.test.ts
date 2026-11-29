@@ -51,7 +51,11 @@ describe('concept du jour', () => {
   it('est stable sur une journée et change selon les jours', () => {
     expect(conceptDuJour(index, '2026-11-29')).toEqual(conceptDuJour(index, '2026-11-29'))
     const jours = Array.from({ length: 30 }, (_, i) => conceptDuJour(index, `2026-12-${String(i + 1).padStart(2, '0')}`)!.concept.slug)
-    expect(new Set(jours).size).toBeGreaterThan(10)
+    // Le tirage se fait parmi les concepts publiés (tous, tant qu'aucun ne l'est) : on attend
+    // de la variété à proportion de ce vivier, qui grandit au fil des publications.
+    const publies = index.catalogue.concepts.filter((c) => c.statut === 'publie').length
+    const vivier = publies || index.catalogue.concepts.length
+    expect(new Set(jours).size).toBeGreaterThan(Math.min(10, Math.floor(vivier / 2)))
   })
   it('suit le jour à Paris', () => {
     expect(jourParis(new Date('2026-11-29T23:30:00Z'))).toBe('2026-11-30')
