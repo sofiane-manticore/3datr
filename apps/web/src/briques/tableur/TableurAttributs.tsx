@@ -78,7 +78,7 @@ export function TableurAttributs({
   )
 
   return (
-    <div className="absolute inset-0 grid grid-rows-[minmax(0,1fr)_minmax(0,45%)] md:grid-cols-[minmax(0,1fr)_minmax(0,48%)] md:grid-rows-1">
+    <div className="absolute inset-0 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_minmax(0,45%)] md:grid-cols-[minmax(0,1fr)_minmax(0,48%)] md:grid-rows-1">
       <div className="relative min-h-0 border-bord max-md:border-b md:border-r">
         <Scene3D taille={taille} surimpression={surimpression}>
           <Points positions={positions} actif={actif} valeurs={champ?.valeurs as number[] | undefined} couleur={champ?.couleur} onSurvol={(i) => (setSource('vue'), setActif(i))} />
