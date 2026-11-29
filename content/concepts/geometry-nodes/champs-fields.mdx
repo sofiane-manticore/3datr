@@ -1,25 +1,146 @@
 ---
 slug: champs-fields
 titre: "Champs et évaluation (losanges et cercles)"
-statut: brouillon
+statut: publie
 domaine: geometry-nodes
 chapitre: attributs-domaines
 ordre: 4
 niveau: moyen
-logiciels: [gn]
-nodes: [Position, Index, Normal, Evaluate on Domain]
+logiciels: [gn, blender-shader, code]
+nodes: [Position, Index, Normal, Evaluate on Domain, Set Position, Value]
+usages: [materiaux, terrain, scatter]
+nature: fondamental
 resume: "Un champ est une formule évaluée pour chaque élément, ce que signalent les sockets en losange par rapport aux cercles."
+description: >
+  Un champ, ou field, est une recette plutôt qu'une valeur. Quand on branche Position dans un
+  Separate XYZ, puis dans un Math Sine, rien n'est encore calculé : on décrit seulement comment
+  obtenir un nombre à partir d'un point. Le calcul a lieu quand la recette arrive dans un node de
+  géométrie, comme Set Position, Store Named Attribute ou Delete Geometry. Ce node l'évalue alors
+  une fois pour chaque élément de la géométrie qui passe chez lui, chaque point lisant sa propre
+  position, son propre index, sa propre normale. Blender le signale par la forme des sockets : un
+  losange accepte ou transporte un champ, avec une valeur par élément, un cercle n'accepte qu'une
+  valeur unique, la même pour tous. Un losange avec un point au centre peut recevoir l'un ou
+  l'autre. Les liens qui transportent un champ sont dessinés en pointillés. C'est ce qui explique
+  pourquoi une même chaîne de nodes donne un résultat différent selon la géométrie et l'endroit où
+  on la branche : Index ne vaut pas la même chose sur une grille et sur une ligne, Position n'est
+  pas la même avant et après un Set Position. C'est aussi la raison des liens rouges, quand on
+  branche un champ dans un socket rond qui ne sait pas quoi en faire. Le Shader Editor fonctionne
+  déjà comme ça : chaque pixel évalue l'arbre avec ses propres coordonnées, et Geometry Nodes
+  applique la même idée aux points, aux faces et aux instances.
 questions:
   - différence entre socket rond et losange
   - pourquoi mon node ne prend pas de valeur par point
   - c'est quoi un field
   - évaluer une formule sur chaque point
   - pointillés dans les liens de nodes
-synonymes: [fields, champs, field evaluation, losange, socket diamant, évaluation par élément]
-effets: [variation par élément]
+  - lien rouge entre deux nodes geometry nodes
+  - pourquoi index ne donne pas le même résultat
+  - le même calcul donne un résultat différent ailleurs dans l'arbre
+synonymes: [fields, champs, field evaluation, losange, socket diamant, évaluation par élément, field context, champ de valeurs]
+effets: [variation par élément, onde sur une grille, déformation procédurale]
 prerequis: [domaines]
 suites: []
 alternatives: []
-module: null
-idee_module: "Arbre de nodes animé qui montre où et quand chaque champ est évalué"
+module: ChampsPlayground
+temps: 12
 ---
+
+## Intuition
+
+Un champ, c'est une **recette** écrite sur un papier, pas un plat. La chaîne Position → Sine → Multiply ne calcule rien toute seule : elle dit « pour chaque point, prends ta position, fais-en un sinus, multiplie ». C'est **Set Position** qui fait la cuisine, une fois par point, et chaque point utilise ses propres ingrédients.
+
+Les **losanges** sur les sockets disent « ici on peut avoir une valeur différente par élément ». Les **cercles** disent « une seule valeur pour tout le monde ».
+
+## La formule
+
+Le module évalue pour chaque point $i$ le même champ, à partir d'une entrée $e_i$ propre au point :
+
+$$
+\col{vert}{\text{Offset}_i} = \col{jaune}{A}\,\sin(\col{orange}{f}\cdot e_i)
+\qquad
+e_i \in \{\,x_i,\ i,\ \sqrt{x_i^2 + y_i^2},\ \col{bleu}{c}\,\}
+$$
+
+Avec $e_i = \col{bleu}{c}$ (un node Value), l'entrée ne dépend plus de $i$ : toutes les lignes valent la même chose, le socket redevient un cercle. Le champ est **évalué au moment où il est utilisé**, sur la géométrie qui arrive au node :
+
+$$
+\vec p_i\,' = \vec p_i + (0,\ 0,\ \col{vert}{\text{Offset}_i})
+$$
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Set Position › Offset">
+
+Une onde sur une grille. Les nodes de gauche (Position, Separate XYZ, Math) ne font que décrire le champ ; Set Position l'évalue pour chacun de ses points.
+
+<NodeTree
+  nodes={[
+    { id: 'grid', titre: 'Grid', categorie: 'geometrie', col: 0, sorties: ['Mesh:geometrie'] },
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'sep', titre: 'Separate XYZ', categorie: 'convertisseur', col: 1, entrees: ['Vector:vecteur'], sorties: ['X', 'Y', 'Z'] },
+    { id: 'sin', titre: 'Math › Sine', categorie: 'math', col: 2, entrees: ['Value'], sorties: ['Value'] },
+    { id: 'comb', titre: 'Combine XYZ', categorie: 'convertisseur', col: 3, entrees: ['X', 'Y', 'Z'], sorties: ['Vector:vecteur'] },
+    { id: 'set', titre: 'Set Position', categorie: 'geometrie', col: 4, entrees: ['Geometry:geometrie', 'Selection:booleen', 'Position:vecteur', 'Offset:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['grid.Mesh > set.Geometry', 'pos.Position > sep.Vector', 'sep.X > sin.Value', 'sin.Value > comb.Z', 'comb.Vector > set.Offset']}
+  legende="Les liens du champ sont en pointillés dans Blender. Ajoute des Multiply pour la fréquence et l'amplitude."
+/>
+
+Pour lire les sockets : **losange** = champ accepté, **losange avec un point** = champ accepté mais une valeur unique suffit, **cercle** = valeur unique seulement (le Count d'un Grid, par exemple). Brancher un champ dans un cercle donne un **lien rouge** : Blender ne sait pas pour quel point choisir.
+
+Le champ s'évalue dans le contexte du node qui l'utilise : sur son domaine (Point pour Set Position, celui du menu pour Store Named Attribute) et sur sa géométrie. Pour figer une valeur à un endroit et l'emporter plus loin, utilise [[capture-attribute]] ou un attribut nommé ([[attributs]]).
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Texture Coordinate">
+
+Dans le Shader Editor, **tout** est déjà un champ : l'arbre est évalué pour chaque pixel, avec ses coordonnées à lui. C'est pourquoi un Noise Texture y varie partout sans qu'on ait rien à faire. Geometry Nodes applique exactement la même idée, mais aux points, aux faces et aux instances au lieu des pixels. Les sockets n'y sont pas en losange, car rien n'y est une valeur unique par défaut.
+
+</Logiciel>
+<Logiciel id="code">
+
+En code, un champ est une **fonction** qu'on applique à chaque élément, et non un nombre déjà calculé :
+
+```python
+import math
+
+def offset(point, index):            # le champ : une recette
+    x, y, z = point
+    return 0.3 * math.sin(2.0 * x)
+
+def set_position(points, champ):     # le node qui l'évalue
+    return [(x, y, z + champ((x, y, z), i)) for i, (x, y, z) in enumerate(points)]
+
+grille = [(x * 0.4, y * 0.4, 0) for y in range(8) for x in range(8)]
+grille = set_position(grille, offset)
+```
+
+Passer la fonction `offset` sans l'appeler, c'est le losange. Passer `0.3`, une valeur déjà calculée, c'est le cercle.
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Une onde qui part du centre
+
+Calcule la longueur de Position (Vector Math › Length), multiplie-la par une fréquence, passe-la dans un Sine, et branche le résultat dans le Z de l'Offset : une onde circulaire, comme un caillou dans l'eau. Ajoute Scene Time à l'entrée du Sine pour qu'elle avance.
+
+### Un dégradé selon l'ordre des points
+
+Index divisé par Domain Size moins un donne une valeur de 0 à 1 dans l'ordre de création. Sur une courbe, c'est un dégradé du début à la fin ; sur une grille, il parcourt les rangées une à une. Pour une vraie position le long d'une courbe, préfère Spline Parameter.
+
+### Une variation par point
+
+Branche un Random Value (en losange) dans le Scale d'Instance on Points : chaque instance a sa propre taille. Un Value (en cercle) au même endroit donnerait la même taille à toutes. Voir [[aleatoire-graine]].
+
+## Pièges courants
+
+- **Le lien rouge** : un champ branché dans un socket rond, par exemple Position dans le Count d'un Grid. Il faut une valeur unique : un Value, une entrée du groupe, ou une statistique (Attribute Statistic) qui réduit le champ à un nombre.
+- **Position a changé entre-temps** : la même chaîne branchée après un Set Position lit les positions déplacées. Le champ est évalué là où il est utilisé, pas là où il est construit.
+- **Index n'est pas une position** : sa valeur dépend de l'ordre des éléments, qui change avec la géométrie (comparer « Index sur la grille » et « Index sur la ligne » dans le module) ou après un Delete Geometry.
+- **Croire que le champ est calculé une fois** : il est recalculé dans chaque node qui le reçoit. Branché dans deux Set Position à la suite, il est évalué deux fois, sur deux géométries différentes.
+
+## Mini-défi
+
+Dans le module, sur la grille, fais une **onde circulaire** qui part du centre, avec une amplitude d'au moins 0,3. Puis passe sur « Mesh Line » avec l'entrée **Index** : pourquoi la même recette donne-t-elle une ondulation si différente ?

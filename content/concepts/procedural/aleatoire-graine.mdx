@@ -1,25 +1,154 @@
 ---
 slug: aleatoire-graine
 titre: "Aléatoire et graine (seed)"
-statut: brouillon
+statut: publie
 domaine: procedural
 chapitre: aleatoire
 ordre: 1
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Random Value, White Noise, Random, Seed]
+nodes: [Random Value, White Noise, Random, Seed, Random Per Instance, PerInstanceRandom, Object Info > Random]
+usages: [scatter, materiaux, vfx, terrain]
+nature: fondamental
 resume: "Un aléatoire informatique est déterministe : la même graine redonne toujours les mêmes valeurs."
+description: >
+  L'aléatoire d'un logiciel 3D n'a rien de hasardeux. Random Value, White Noise ou le Random
+  d'Object Info sont des fonctions de hachage : on leur donne un identifiant, par exemple l'ID d'un
+  point, et une graine, la seed, et elles rendent un nombre qui a l'air tiré au sort mais qui sera
+  exactement le même à chaque fois. C'est ce qui permet de rouvrir une scène et de retrouver la
+  même forêt, de rendre une animation sans que les cailloux changent de place d'une image à
+  l'autre, ou de partager un réglage avec quelqu'un. Changer la seed, c'est demander un autre tirage,
+  tout aussi reproductible : si un tirage ne plaît pas, on essaie 1, 2, 3, et on garde celui qui
+  marche. Dans Geometry Nodes, Random Value sort un Float entre Min et Max, un entier, un vecteur
+  ou un booléen avec une probabilité, et il s'évalue pour chaque élément grâce à son entrée ID.
+  Ce détail compte : l'ID d'un point reste attaché au point, alors que son Index change dès qu'on
+  supprime ou qu'on ajoute des éléments. Un tirage basé sur l'Index fait donc tout bouger quand on
+  retire un seul caillou. Autre piège classique, utiliser la même seed pour la taille et la
+  rotation : les deux sont alors liées, les gros objets tournent toujours plus. Chaque usage a
+  besoin de sa propre graine, ou d'un ID décalé.
 questions:
   - avoir un autre tirage aléatoire
   - valeur aléatoire par objet
   - pourquoi mon aléatoire est toujours le même
   - changer la seed
   - aléatoire reproductible
-synonymes: [random, seed, graine, aléatoire, random value, pseudo-aléatoire]
-effets: [variation, couleurs aléatoires]
+  - tout bouge quand je supprime un point
+  - couleur aléatoire par instance dans le shader
+  - la taille et la rotation aléatoires sont liées
+synonymes: [random, seed, graine, aléatoire, random value, pseudo-aléatoire, hash, white noise, per instance random, tirage au sort]
+effets: [variation, couleurs aléatoires, scatter reproductible, pile ou face par point]
 prerequis: []
 suites: []
 alternatives: []
-module: null
-idee_module: "Même seed, même résultat : changer la seed sur un nuage d'instances"
+module: AleatoireGrainePlayground
+temps: 10
 ---
+
+## Intuition
+
+Un générateur aléatoire, c'est un **gros livre de nombres** déjà imprimé. La **graine** choisit la page, l'**ID** du point choisit la ligne. Rouvre le livre à la même page et à la même ligne : tu lis le même nombre, toujours.
+
+Changer la seed, c'est changer de page : un autre tirage, mais tout aussi fixe. Et chaque point lit **sa** ligne, grâce à son ID : c'est pour ça que Random Value donne une valeur différente par point.
+
+## La formule
+
+Random Value est une fonction de hachage $h$ : elle mélange les bits de l'identifiant et de la graine, puis ramène le résultat entre 0 et 1.
+
+$$
+u_i = h(\text{ID}_i,\ \col{rose}{s}) \in [0, 1[
+\qquad
+\text{valeur}_i = \col{orange}{\min} + (\col{jaune}{\max} - \col{orange}{\min})\,u_i
+$$
+
+En mode Boolean, on compare au seuil de probabilité :
+
+$$
+\text{valeur}_i = \begin{cases} 1 & \text{si } u_i < \col{violet}{p} \\ 0 & \text{sinon} \end{cases}
+$$
+
+Rien ne dépend de l'heure ni d'un tirage précédent : mêmes $\text{ID}_i$ et $\col{rose}{s}$, même $u_i$.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Random Value">
+
+**Random Value** (Utilities › Random Value) a un type (Float, Integer, Vector, Boolean), des bornes, une entrée **ID** et une entrée **Seed**. L'entrée ID est cachée par défaut : elle lit l'attribut `id` s'il existe (Distribute Points on Faces en crée un), sinon l'[[index-id|Index]].
+
+<NodeTree
+  nodes={[
+    { id: 'pts', titre: 'Distribute Points on Faces', categorie: 'geometrie', col: 0, entrees: ['Mesh:geometrie'], sorties: ['Points:geometrie'] },
+    { id: 'rnd', titre: 'Random Value', categorie: 'convertisseur', col: 0, entrees: ['Min', 'Max', 'ID:entier', 'Seed:entier'], sorties: ['Value'] },
+    { id: 'comb', titre: 'Combine XYZ', categorie: 'convertisseur', col: 1, entrees: ['X', 'Y', 'Z'], sorties: ['Vector:vecteur'] },
+    { id: 'set', titre: 'Set Position', categorie: 'geometrie', col: 2, entrees: ['Geometry:geometrie', 'Selection:booleen', 'Position:vecteur', 'Offset:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['pts.Points > set.Geometry', 'rnd.Value > comb.Z', 'comb.Vector > set.Offset']}
+  legende="Chaque point monte d'une hauteur entre Min et Max. Seed change le tirage, l'ID reste celui du point."
+/>
+
+Pour des tirages indépendants (taille, rotation, couleur), mets une **seed différente** dans chaque Random Value. Le module montre aussi pourquoi l'ID est préférable à l'Index : coche Delete Geometry puis passe de l'un à l'autre.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Object Info › Random · White Noise">
+
+**Object Info › Random** donne un nombre de 0 à 1 par objet (ou par instance), fixe tant que l'objet garde son nom. C'est la façon la plus simple de varier la teinte de chaque copie. **White Noise Texture** est un hachage pur de ses coordonnées : branche-lui un attribut ou un Object Info › Location pour obtenir une valeur stable par objet, ou ajoute une entrée W comme graine.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="PerInstanceRandom">
+
+**PerInstanceRandom** donne un nombre de 0 à 1 par instance d'un Instanced Static Mesh ou d'un foliage. Pour un objet seul, on hache souvent sa position : `frac(sin(dot(ObjectPosition.xy, float2(12.9898, 78.233))) * 43758.5453)`, l'astuce classique des shaders. Dans **PCG**, chaque point porte un `$Seed`, et les nodes aléatoires ont une seed locale qui se combine avec celle du composant.
+
+</Logiciel>
+<Logiciel id="code">
+
+En Python, `random.Random(graine)` crée un générateur à part, reproductible :
+
+```python
+import random
+
+rng = random.Random(42)            # même graine, même suite de nombres
+print([round(rng.random(), 3) for _ in range(3)])
+
+# Comme Random Value : une valeur qui ne dépend que de l'ID et de la seed
+def random_value(id, seed, mn=0.0, mx=1.0):
+    return mn + (mx - mn) * random.Random(id * 1_000_003 + seed).random()
+```
+
+Sur la carte graphique, il n'y a pas d'état : on hache directement un identifiant.
+
+```glsl
+uint hash(uint x) {
+  x ^= x >> 16; x *= 0x7feb352du;
+  x ^= x >> 15; x *= 0x846ca68bu;
+  return x ^ (x >> 16);
+}
+float random01(uint id, uint seed) { return float(hash(id ^ hash(seed))) / 4294967296.0; }
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Garder les mêmes cailloux d'une version à l'autre
+
+Laisse l'entrée ID de Random Value sur sa valeur par défaut, et assure-toi que tes points ont un attribut `id` (Distribute Points on Faces le crée). Supprimer quelques points avec un masque ne changera pas la taille ni l'orientation des autres.
+
+### Pile ou face par point
+
+Random Value en Boolean avec une Probability de 0,2, branché dans la Selection de Delete Geometry : 20 % des points disparaissent, toujours les mêmes. Change la seed pour un autre choix.
+
+### Des canaux indépendants
+
+Taille, rotation et couleur prennent chacune un Random Value avec sa propre seed (0, 1, 2…). Sans ça, le même tirage pilote tout et les plus gros objets sont aussi les plus tournés. C'est le cœur de [[variation-instances]].
+
+## Pièges courants
+
+- **« Mon aléatoire ne change jamais »** : c'est voulu. Change la Seed, ou branche Scene Time dans la seed si tu veux un tirage qui change à chaque image (pour un scintillement, pas pour un décor).
+- **Tout bouge quand je supprime un point** : le tirage lit l'Index au lieu de l'ID, ou la géométrie n'a pas d'attribut `id`. Le preset « Suppression, par Index » du module le montre.
+- **Deux réglages liés** : même seed et même ID pour la taille et la rotation, donc la même valeur $u_i$. Une seed par usage.
+- **Un aléatoire « en paquets »** : des valeurs aléatoires indépendantes font des amas et des trous, c'est normal. Pour une répartition régulière, regarde [[distribution-points]] en Poisson Disk ou [[blue-noise-poisson]].
+
+## Mini-défi
+
+Dans le module, en Float et avec au moins 12 points, trouve une **graine** où le point d'ID 0, tout à gauche, est plus haut que tous les autres. Note-la, change de graine, puis reviens-y : la même ligne de points réapparaît, au millième près.
