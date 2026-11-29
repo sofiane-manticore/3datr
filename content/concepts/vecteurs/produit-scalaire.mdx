@@ -1,14 +1,34 @@
 ---
 slug: produit-scalaire
 titre: "Produit scalaire (Dot Product)"
-statut: brouillon
+statut: publie
 domaine: vecteurs
 chapitre: operations-vectorielles
 ordre: 1
 niveau: moyen
 logiciels: [gn, blender-shader, unreal-material, code]
 nodes: [Vector Math > Dot Product, DotProduct, Dot]
+usages: [materiaux, terrain, scatter, stylise, vfx, ui-technique]
+nature: fondamental
 resume: "Mesure à quel point deux directions pointent dans le même sens, de 1 (identiques) à −1 (opposées) en passant par 0 (perpendiculaires)."
+description: >
+  Le produit scalaire prend deux vecteurs et rend un seul nombre, qui dit à quel point
+  ils regardent dans la même direction. Avec deux directions de longueur 1, ce nombre
+  vaut 1 quand elles sont collées, 0 quand elles forment un angle droit et −1 quand
+  elles sont dos à dos. Entre les deux, il suit le cosinus de l'angle. C'est l'outil
+  le plus utilisé en shader et en Geometry Nodes, parce qu'il transforme une question
+  d'orientation en valeur que l'on peut brancher partout. Comparer la normale d'une
+  face à l'axe du haut donne un masque qui vaut 1 sur le dessus des objets : on s'en
+  sert pour poser de la neige, de la mousse, de la poussière, ou pour ne disperser
+  de l'herbe que sur les zones plates d'un terrain et laisser les falaises nues.
+  Comparer la normale à la direction de la lumière donne l'ombrage de base (N dot L,
+  l'éclairage de Lambert). Comparer la normale à la direction de la caméra donne un
+  contour lumineux sur les bords, base du Fresnel et du rim light des styles cartoon.
+  En programmation, il dit si une cible est devant ou derrière un personnage, ou si
+  elle entre dans son cône de vision. Dans Blender, c'est le node Vector Math en mode
+  Dot Product, dans Unreal le node DotProduct, en GLSL et HLSL la fonction dot.
+  Le piège principal : il faut des vecteurs normalisés, sinon le résultat dépend
+  aussi de leur longueur et dépasse 1.
 questions:
   - neige seulement sur le dessus des rochers
   - mettre de la mousse sur le dessus des objets
@@ -17,11 +37,163 @@ questions:
   - angle entre deux vecteurs
   - détecter les pentes d'un terrain
   - masque selon l'orientation des faces
-synonymes: [dot product, dot, N dot L, DotProduct, produit scalaire, Vector Math Dot]
-effets: [neige sur le dessus, ombrage, liseré, détection d'angle, masque de pente]
+  - herbe seulement sur les zones plates
+  - contour lumineux sur les bords d'un objet
+  - savoir si l'ennemi voit le joueur
+synonymes: [dot product, dot, N dot L, NdotL, DotProduct, produit scalaire, Vector Math Dot, produit intérieur]
+effets: [neige sur le dessus, ombrage, liseré, rim light, détection d'angle, masque de pente, cône de vision]
 prerequis: [point-vecteur, normalisation]
 suites: []
 alternatives: []
-module: null
-idee_module: "Deux flèches orientables, jauge colorée de −1 à 1, angle et projection visibles"
+module: DotProductPlayground
+temps: 12
 ---
+
+## Intuition
+
+Imagine deux flèches posées au même endroit. Le produit scalaire répond à une seule question : **à quel point regardent-elles dans la même direction ?** Collées l'une à l'autre, la réponse vaut 1. À angle droit, 0. Dos à dos, −1.
+
+Pense à une lampe torche braquée sur un mur : plus le faisceau arrive de face, plus la tache est lumineuse, et de biais elle pâlit. Le produit scalaire mesure ce « de face » entre deux [[normalisation|directions normalisées]], et le rend sous forme d'un simple nombre que tu peux brancher dans un mélange, un seuil ou une densité.
+
+## La formule
+
+Avec deux vecteurs $\col{rouge}{\vec a}$ et $\col{bleu}{\vec b}$, on multiplie les composantes une à une puis on additionne :
+
+$$
+\col{rouge}{\vec a} \cdot \col{bleu}{\vec b} = \col{rouge}{a_x}\,\col{bleu}{b_x} + \col{rouge}{a_y}\,\col{bleu}{b_y} + \col{rouge}{a_z}\,\col{bleu}{b_z}
+$$
+
+Ce calcul tout bête a un sens géométrique : il vaut aussi le produit des longueurs par le cosinus de l'angle $\col{vert}{\theta}$ entre les flèches.
+
+$$
+\col{rouge}{\vec a} \cdot \col{bleu}{\vec b} = \lVert\col{rouge}{\vec a}\rVert\,\lVert\col{bleu}{\vec b}\rVert\,\cos\col{vert}{\theta}
+$$
+
+Quand les deux vecteurs sont de longueur 1, il ne reste que $\cos\col{vert}{\theta}$ : le produit scalaire **est** le cosinus de l'angle. Pour retrouver l'angle lui-même, il suffit d'appliquer $\arccos$ au résultat.
+
+Deux lectures utiles au quotidien :
+
+- le **signe** suffit souvent : positif, les flèches vont plutôt dans le même sens ; négatif, plutôt à l'opposé ; nul, à angle droit ;
+- si seul $\col{rouge}{\vec a}$ est de longueur 1, le résultat est la longueur de « l'ombre » de $\col{bleu}{\vec b}$ sur l'axe de $\col{rouge}{\vec a}$ (le trait vert du module), ce qui mène à la [[projection-vecteur|projection]].
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Vector Math › Dot Product">
+
+Ajoute un node **Vector Math** (Shift+A › Utilities › Math › Vector Math) et passe son mode sur **Dot Product**. Branche **Normal** dans A, et tape directement (0, 0, 1) dans B : c'est l'axe du haut dans Blender. La sortie **Value** vaut 1 sur les faces tournées vers le ciel, 0 sur les parois verticales, −1 dessous.
+
+<NodeTree
+  nodes={[
+    { id: 'n', titre: 'Normal', categorie: 'entree', col: 0, sorties: ['Normal:vecteur'] },
+    { id: 'dot', titre: 'Vector Math (Dot)', categorie: 'vecteur', col: 1, entrees: ['A:vecteur', 'B = (0, 0, 1):vecteur'], sorties: ['Value'] },
+    { id: 'cmp', titre: 'Compare', categorie: 'math', col: 2, entrees: ['A', 'B = 0,7'], sorties: ['Result:booleen'] },
+    { id: 'mat', titre: 'Set Material', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Selection:booleen'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['n.Normal > dot.A', 'dot.Value > cmp.A', 'cmp.Result > mat.Selection']}
+  legende="Compare en mode Greater Than : seules les faces dont le résultat dépasse 0,7 (pente de moins de 45° environ) reçoivent le matériau neige."
+/>
+
+Pour garder un dégradé plutôt qu'un oui ou non, remplace Compare par **Map Range** et envoie la valeur au shader avec **Store Named Attribute**, ou branche-la dans la **Density** d'un Distribute Points on Faces.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Vector Math › Dot Product">
+
+C'est le même node **Vector Math › Dot Product**. Prends la normale dans **Geometry › Normal** (espace monde) ou dans **Texture Coordinate › Normal** (espace de l'objet, le masque suit alors l'objet quand tu le tournes).
+
+<NodeTree
+  nodes={[
+    { id: 'g', titre: 'Geometry', categorie: 'entree', col: 0, sorties: ['Normal:vecteur'] },
+    { id: 'dot', titre: 'Vector Math (Dot)', categorie: 'vecteur', col: 1, entrees: ['A:vecteur', 'B = (0, 0, 1):vecteur'], sorties: ['Value'] },
+    { id: 'mr', titre: 'Map Range', categorie: 'convertisseur', col: 2, entrees: ['Value', 'From Min = 0,6', 'From Max = 0,8'], sorties: ['Result'] },
+    { id: 'mix', titre: 'Mix Shader', categorie: 'shader', col: 3, entrees: ['Fac', 'Roche:shader', 'Neige:shader'], sorties: ['Shader:shader'] },
+  ]}
+  liens={['g.Normal > dot.A', 'dot.Value > mr.Value', 'mr.Result > mix.Fac']}
+  legende="Map Range resserre la transition entre 0,6 et 0,8 : une limite de neige nette mais douce."
+/>
+
+Avec une normal map, branche la sortie du node **Normal Map** dans A à la place de Geometry › Normal : la neige suit alors les creux de la texture.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="DotProduct">
+
+Le node s'appelle **DotProduct** (tape « Dot » dans la palette). En A, **VertexNormalWS** (normale du maillage en espace monde) ou **PixelNormalWS** (avec la normal map). En B, un **Constant3Vector** à (0, 0, 1) : dans Unreal aussi, le haut est Z.
+
+<NodeTree
+  nodes={[
+    { id: 'n', titre: 'VertexNormalWS', categorie: 'entree', col: 0, sorties: ['Normal:vecteur'] },
+    { id: 'up', titre: 'Constant3Vector', categorie: 'entree', col: 0, sorties: ['Valeur = (0, 0, 1):vecteur'] },
+    { id: 'dot', titre: 'DotProduct', categorie: 'vecteur', col: 1, entrees: ['A:vecteur', 'B:vecteur'], sorties: ['Result'] },
+    { id: 'sat', titre: 'Saturate', categorie: 'math', col: 2, entrees: ['Value'], sorties: ['Result'] },
+    { id: 'lerp', titre: 'Lerp', categorie: 'couleur', col: 3, entrees: ['A (roche):couleur', 'B (neige):couleur', 'Alpha'], sorties: ['Result:couleur'] },
+  ]}
+  liens={['n.Normal > dot.A', 'up.Valeur = (0, 0, 1) > dot.B', 'dot.Result > sat.Value', 'sat.Result > lerp.Alpha']}
+  legende="Saturate coupe les valeurs négatives (le dessous de l'objet) et garde le masque entre 0 et 1."
+/>
+
+Pour un liseré face caméra, remplace le Constant3Vector par **CameraVector** : c'est ce que le node **Fresnel** d'Unreal calcule pour toi.
+
+</Logiciel>
+<Logiciel id="code">
+
+En shader, `dot` existe tel quel en GLSL comme en HLSL :
+
+```glsl
+vec3 n = normalize(vNormal);
+float dessus = dot(n, vec3(0.0, 0.0, 1.0));      // 1 en haut, -1 en dessous
+float neige = smoothstep(0.6, 0.8, dessus);        // masque doux
+vec3 couleur = mix(roche, vec3(1.0), neige);
+```
+
+En Python dans Blender, avec `mathutils` :
+
+```python
+from mathutils import Vector
+
+haut = Vector((0, 0, 1))
+for poly in obj.data.polygons:
+    if poly.normal.dot(haut) > 0.7:   # face presque horizontale
+        poly.select = True
+```
+
+Dans un moteur de jeu, pour savoir si une cible est devant un personnage :
+
+```csharp
+Vector3 versCible = (cible.position - transform.position).normalized;
+float d = Vector3.Dot(transform.forward, versCible);
+bool devant = d > 0f;                                   // devant ou derrière
+bool voit = d > Mathf.Cos(45f * Mathf.Deg2Rad);         // dans un cône de 90°
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Neige ou mousse sur le dessus des objets
+
+Fais le produit scalaire entre la normale et l'axe du haut (0, 0, 1), puis passe le résultat dans un [[step-smoothstep|smoothstep]] ou un Map Range entre 0,6 et 0,8. Tu obtiens un masque qui vaut 1 sur les surfaces horizontales et 0 sur les flancs, à brancher dans un Mix Shader ou un Lerp. Ajoute un bruit au seuil pour casser la limite trop régulière. Le même masque, en Geometry Nodes, pilote la densité d'un scatter : de l'herbe sur les plateaux, rien sur les falaises.
+
+### Liseré lumineux sur les bords
+
+Le produit scalaire entre la normale et la direction de la vue vaut 1 au centre de l'objet, là où la surface te fait face, et tombe vers 0 sur les bords. Calcule `1 - dot(N, V)`, monte-le à une puissance pour affiner le trait, et tu obtiens un contour lumineux : c'est la base du [[fresnel]] et du rim light des styles cartoon.
+
+### Ombrage simple : N dot L
+
+Remplace la direction du haut par la direction de la lumière : `max(0, dot(N, L))` donne l'éclairage diffus de [[lambert]], le plus vieux modèle d'ombrage et toujours la base de presque tous les shaders. En le découpant en paliers, tu obtiens un [[toon-shading|toon shading]].
+
+## Pièges courants
+
+- **Vecteurs non normalisés** : le résultat dépasse 1 et dépend de la taille ou de l'échelle de l'objet. Si le seuil « marche sur un objet mais pas sur l'autre », normalise les deux entrées avant (node Vector Math › Normalize, ou `normalize()`).
+- **Axe du haut** : Blender et Unreal utilisent Z, mais Unity, Maya, three.js et la plupart des formats d'échange utilisent Y. Une neige qui se pose sur le côté vient presque toujours de là.
+- **Mauvais espace de coordonnées** : Geometry Nodes travaille dans l'espace de l'objet. Si tu tournes l'objet en mode objet, la « neige » tourne avec lui. Applique la rotation (Ctrl+A) ou calcule le masque dans le shader avec Geometry › Normal, qui est en espace monde. Même logique dans Unreal entre VertexNormalWS (monde) et une normale locale.
+- **Valeurs négatives inattendues** : le dessous de l'objet donne des valeurs jusqu'à −1, qui assombrissent un mélange ou inversent une densité. Ajoute un **Clamp**, un **Saturate** ou `max(0, …)`.
+- **Faces lisses ou plates** : avec le Shade Smooth, la normale varie le long de chaque face et la limite est douce ; en Shade Flat, chaque face a une seule valeur et la limite suit les arêtes.
+
+<Encadre type="astuce" titre="Un raccourci gratuit">
+Le produit scalaire d'un vecteur avec lui-même donne sa longueur au carré : `dot(v, v)`. Pour comparer des distances, c'est plus rapide que `length()`, qui doit calculer une racine carrée.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, déplace les deux flèches pour obtenir un produit scalaire **nul** (a · b = 0). Quel angle forment-elles ? Essaie ensuite avec une flèche b bien plus longue : le résultat reste-t-il nul ? Qu'est-ce que ça t'apprend sur le rôle de la longueur ?
