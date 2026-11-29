@@ -7,7 +7,7 @@
     "build": "pnpm -r build",
     "start": "node apps/api/dist/server.js",
     "typecheck": "pnpm --filter @3datr/core build && pnpm -r typecheck",
-    "test": "pnpm --filter @3datr/core build && pnpm -r test",
+    "test": "pnpm contenu:compiler && pnpm -r test",
     "contenu:valider": "pnpm --filter @3datr/core build && pnpm --filter @3datr/content valider",
     "contenu:compiler": "pnpm --filter @3datr/core build && pnpm --filter @3datr/content compiler"
   }
