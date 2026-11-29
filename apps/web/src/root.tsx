@@ -3,6 +3,7 @@ import { Link, Links, Meta, NavLink, Outlet, Scripts, ScrollRestoration, isRoute
 import type { Route } from './+types/root'
 import { BoutonTheme, SCRIPT_THEME } from './composants/theme'
 import { demarrerProgression } from './lib/progression'
+import { BoutonRecherche, PaletteRecherche } from './recherche/Palette'
 import './styles.css'
 
 export const meta: Route.MetaFunction = () => [
@@ -39,7 +40,10 @@ export function Layout({ children }: { children: ReactNode }) {
               <Logo />
               <span>3DATR</span>
             </Link>
-            <nav className="ml-auto flex items-center gap-1 text-sm text-doux">
+            <div className="ml-auto">
+              <BoutonRecherche />
+            </div>
+            <nav className="flex items-center gap-1 text-sm text-doux">
               <NavLink to="/" end className={lienNav}>
                 Carte
               </NavLink>
@@ -59,6 +63,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </Link>
           </div>
         </footer>
+        <PaletteRecherche />
         <ScrollRestoration />
         <Scripts />
       </body>

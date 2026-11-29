@@ -126,3 +126,35 @@ describe.skipIf(process.env.RECHERCHE_SENS !== '1')('jeu de requêtes test, rech
     expect(verifier(res)).toEqual([])
   })
 })
+
+describe.skipIf(!process.env.MONGO_URL_TEST)('report-search-gaps', () => {
+  it('liste les recherches sans résultat, sans clic et mal classées', async () => {
+    const { baseDeTest } = await import('./outils.js')
+    const { collections } = await import('../src/db.js')
+    const { rapportLacunes, formaterRapport } = await import('../src/lacunes.js')
+    const { db, fermer } = await baseDeTest()
+    try {
+      const c = collections(db)
+      const date = new Date()
+      await c.evenements.insertMany([
+        { type: 'recherche', q: 'gel', resultats: 0, date },
+        { type: 'recherche', q: 'gelatine', resultats: 0, date },
+        { type: 'recherche', q: 'Gelatine', resultats: 0, date },
+        { type: 'recherche', q: 'fresnel', resultats: 5, date },
+        { type: 'clic-resultat', q: 'fresnel', slug: 'fresnel', rang: 1, date },
+        { type: 'recherche', q: 'herbe vent', resultats: 4, date },
+        { type: 'recherche', q: 'contour', resultats: 6, date },
+        { type: 'clic-resultat', q: 'contour', slug: 'contours', rang: 5, date },
+        { type: 'recherche', q: 'vieux', resultats: 0, date: new Date(Date.now() - 30 * 86_400_000) },
+      ])
+      const r = await rapportLacunes(c, 7)
+      expect(r.recherches).toBe(6)
+      expect(r.sansResultat).toEqual([{ q: 'gelatine', fois: 2 }])
+      expect(r.sansClic).toEqual([{ q: 'herbe vent', fois: 1 }])
+      expect(r.malClasses).toEqual([{ q: 'contour', slug: 'contours', rang: 5, fois: 1 }])
+      expect(formaterRapport(r)).toContain('gelatine')
+    } finally {
+      await fermer()
+    }
+  })
+})

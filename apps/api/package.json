@@ -8,7 +8,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "sync-content": "tsx src/cli/sync-content.ts",
-    "modele:telecharger": "tsx src/cli/telecharger-modele.ts"
+    "modele:telecharger": "tsx src/cli/telecharger-modele.ts",
+    "report-search-gaps": "tsx src/cli/report-search-gaps.ts"
   },
   "dependencies": {
     "@3datr/core": "workspace:*",

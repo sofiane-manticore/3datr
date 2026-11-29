@@ -77,6 +77,9 @@ importers:
       katex:
         specifier: ^0.16.47
         version: 0.16.47
+      minisearch:
+        specifier: ^7.2.0
+        version: 7.2.0
       react:
         specifier: ^19.1.0
         version: 19.3.1

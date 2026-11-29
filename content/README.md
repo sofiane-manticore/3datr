@@ -125,3 +125,25 @@ qui présentent un concept avant son prérequis.
 - `graph.json` : nœuds avec position (x, y) et poids, centres des domaines, liens typés
   dédoublonnés. Les positions sont calculées au build par d3-force de façon déterministe :
   la carte ne bouge pas tant que le contenu ne change pas.
+- `search-index.json` : index MiniSearch précalculé (environ 70 Ko compressés), fiches d'affichage
+  et phrases candidates pour l'extrait surligné. Le navigateur le charge à la première recherche.
+
+## Recherche
+
+La barre de recherche (Ctrl+K ou ⌘K partout, « / » hors d'un champ) combine deux étages :
+
+1. **Mots, dans le navigateur** : MiniSearch, fautes de frappe et débuts de mots tolérés, accents
+   ignorés, pluriels ramenés au singulier. Poids : titre > synonymes > nodes > questions types >
+   effets > résumé > chapitre et description (`packages/core/src/recherche.ts`).
+2. **Sens, sur le serveur** : après 250 ms sans frappe, `GET /api/search?q=` vectorise la requête
+   avec `multilingual-e5-small` et la compare aux vecteurs des fiches. Les deux classements sont
+   fusionnés par Reciprocal Rank Fusion. Sans serveur ou sans modèle, on reste sur les mots.
+
+Ce sont donc les champs `synonymes`, `nodes`, `questions`, `effets` et `resume` qui rendent un
+concept trouvable : un brouillon peut déjà les remplir. Les questions types s'écrivent comme un
+artiste les taperait (« neige seulement sur le dessus »), pas comme une définition.
+
+`content/recherche/requetes-test.yaml` est le jeu de requêtes test : pour chacune, un des concepts
+attendus doit sortir dans les 3 premiers. La CI le vérifie à chaque pull request, avec le vrai
+modèle de vecteurs. Chaque lundi, `report-search-gaps` liste les recherches réelles sans résultat,
+sans clic ou mal classées : on les ajoute au jeu de test, puis on enrichit les fiches.

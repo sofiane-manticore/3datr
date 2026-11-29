@@ -137,6 +137,8 @@ export interface IndexRechercheJson {
   index: unknown
   /** Fiche d'affichage de chaque concept. */
   fiches: FicheRecherche[]
+  /** Couleur et nom des domaines, pour les pastilles des résultats. */
+  domaines: { slug: string; titre: string; couleur: string }[]
   /** Phrases candidates pour l'extrait surligné, par slug. */
   phrases: Record<string, string[]>
 }
@@ -155,6 +157,7 @@ export function construireIndexRecherche(cat: Catalogue): IndexRechercheJson {
     hash: cat.hash,
     index: ms.toJSON(),
     fiches: cat.concepts.map(ficheRecherche),
+    domaines: cat.domaines.map((d) => ({ slug: d.slug, titre: d.titre, couleur: d.couleur })),
     phrases: Object.fromEntries(cat.concepts.map((c) => [c.slug, phrasesConcept(c)])),
   }
 }
@@ -230,6 +233,12 @@ export function extraitSurligne(phrases: string[], requete: string, termesTrouve
     const dernier = morceaux[morceaux.length - 1]
     if (dernier && !dernier.surligne && !surligne) dernier.t += bout
     else morceaux.push(surligne ? { t: bout, surligne } : { t: bout })
+  }
+  // Long début sans mot trouvé : on le coupe pour que le passage surligné reste visible sur deux lignes.
+  const debut = morceaux[0]
+  if (debut && !debut.surligne && morceaux.length > 1 && debut.t.length > 60) {
+    const coupe = debut.t.slice(-45)
+    debut.t = '…' + coupe.slice(coupe.indexOf(' ') + 1)
   }
   return morceaux
 }

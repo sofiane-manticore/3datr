@@ -84,26 +84,3 @@ export function ancetres(g: GrapheCarte, slug: string): Set<string> {
 
 /** Rayon d'un nœud en unités de la carte : les concepts dont beaucoup dépendent sont plus gros. */
 export const rayonNoeud = (n: Pick<NoeudGraphe, 'poids'>) => 4 + Math.sqrt(n.poids) * 2.2
-
-/** Recherche tolérante aux accents et à la casse, les titres qui commencent par la requête d'abord. */
-export function rechercher(noeuds: NoeudGraphe[], requete: string, max = 8): NoeudGraphe[] {
-  const q = normaliser(requete.trim())
-  if (!q) return []
-  const scores: [NoeudGraphe, number][] = []
-  for (const n of noeuds) {
-    const t = normaliser(n.titre)
-    const i = t.indexOf(q)
-    if (i < 0) continue
-    scores.push([n, i === 0 ? 0 : t[i - 1] === ' ' ? 1 : 2])
-  }
-  return scores
-    .sort((a, b) => a[1] - b[1] || a[0].titre.length - b[0].titre.length)
-    .slice(0, max)
-    .map(([n]) => n)
-}
-
-export const normaliser = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
