@@ -61,7 +61,7 @@ export function ApercuShader({
       >
         {/* Bounds cadre l'objet quelle que soit la forme de la vue (portrait, paysage). */}
         <CameraForme forme={forme} />
-        <Bounds key={forme} fit observe margin={forme === 'plan' ? 1.05 : 1.15}>
+        <Bounds key={forme} fit observe margin={forme === 'plan' ? 1.05 : forme === 'cube' ? 1.6 : 1.15}>
           <Objet key={fragment} forme={forme} fragment={fragment} uniforms={uniforms} />
         </Bounds>
         <OrbitControls makeDefault enablePan={false} minDistance={1.2} maxDistance={6} />

@@ -1,14 +1,31 @@
 ---
 slug: fbm-octaves
 titre: "fBm : octaves, lacunarité, gain (Detail, Roughness)"
-statut: brouillon
+statut: publie
 domaine: procedural
 chapitre: bruits
 ordre: 3
 niveau: moyen
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Noise Texture > Detail, Noise Texture > Roughness, Noise > Levels]
+nodes: [Noise Texture > Detail, Noise Texture > Roughness, Noise Texture > Lacunarity, Noise > Levels, Musgrave]
+usages: [materiaux, terrain, vfx]
+nature: fondamental
 resume: "Additionner des couches de bruit de plus en plus fines donne du détail fractal, réglé par octaves, lacunarité et gain."
+description: >
+  Un seul bruit de Perlin ressemble à des collines lisses, sans grain. La nature, elle, montre du détail
+  à toutes les échelles : une montagne a des crêtes, les crêtes ont des rochers, les rochers ont des
+  aspérités. Le fBm, pour fractal Brownian motion, imite ce comportement en additionnant plusieurs
+  couches du même bruit, appelées octaves. Chaque octave est plus fine que la précédente, sa fréquence
+  est multipliée par la lacunarité, en général 2, et plus faible, son amplitude est multipliée par le
+  gain, en général 0,5. La première octave donne la forme générale, les suivantes ajoutent du détail de
+  plus en plus petit et de plus en plus discret. Trois réglages suffisent donc : le nombre d'octaves
+  décide jusqu'où descend le détail, la lacunarité l'écart d'échelle entre deux couches, le gain la
+  rugosité, c'est-à-dire combien les petits détails comptent face aux grands. Dans Blender, ce sont les
+  paramètres Detail, Lacunarity et Roughness du Noise Texture ; dans Unreal, Levels dans le node Noise.
+  Le fBm est la base des terrains, des nuages, des rochers, de la fumée, et le point de départ de
+  variantes comme le ridged noise des crêtes de montagne. Chaque octave coûte un bruit de plus : au-delà
+  de ce que la résolution peut afficher, elle ne fait qu'ajouter du scintillement. Le module empile les
+  octaves une par une sur un relief éclairé.
 questions:
   - ajouter des détails fins à un bruit
   - bruit plus riche
@@ -16,11 +33,117 @@ questions:
   - montagnes plus réalistes
   - bruit trop lisse
   - donner un aspect plus organique à une texture
-synonymes: [fBm, fractal brownian motion, octaves, lacunarity, gain, detail, roughness]
-effets: [montagnes, nuages détaillés, rochers]
+  - à quoi sert la roughness de la noise texture
+  - c'est quoi la lacunarity
+  - bruit fractal
+synonymes: [fBm, fractal brownian motion, octaves, lacunarity, gain, detail, roughness, bruit fractal, persistance, levels, musgrave]
+effets: [montagnes, nuages détaillés, rochers, fumée, terrain]
 prerequis: [gradient-noise, amplitude-frequence-phase]
 suites: []
 alternatives: []
-module: null
-idee_module: "Ajouter les octaves une par une sur un terrain 3D"
+module: FbmPlayground
+temps: 10
 ---
+
+## Intuition
+
+Dessine une montagne en trois passes. D'abord un gros trait pour la silhouette. Ensuite, avec un crayon plus fin, des bosses deux fois plus petites et deux fois moins marquées. Puis encore plus fin, encore plus léger. Chaque passe est une **octave** : la même idée, à une échelle plus petite, avec moins de poids.
+
+Le gain dit à quel point tu appuies sur le crayon à chaque passe. S'il est faible, les passes fines s'effacent et la montagne reste douce ; s'il est fort, le détail fin domine et la surface devient rugueuse, presque granuleuse.
+
+## La formule
+
+Avec $\operatorname{bruit}$ un [[gradient-noise]], $\col{orange}{n}$ octaves, une lacunarité $\col{bleu}{L}$ et un gain $\col{violet}{g}$ :
+
+$$
+\operatorname{fBm}(p) = \sum_{i=0}^{\col{orange}{n}-1} \col{violet}{g}^{\,i}\ \operatorname{bruit}\!\left(\col{bleu}{L}^{\,i}\, p\right)
+$$
+
+L'octave $i$ a donc une fréquence $\col{bleu}{L}^i$ et une amplitude $\col{violet}{g}^i$ : c'est exactement l'[[amplitude-frequence-phase|amplitude et la fréquence]] d'une onde, appliquées à un bruit. Avec $\col{bleu}{L} = 2$ et $\col{violet}{g} = 0{,}5$, chaque octave est deux fois plus fine et deux fois plus faible : c'est le réglage « naturel », celui des reliefs réels, qu'on appelle bruit rose ou $1/f$.
+
+La somme des amplitudes vaut $1 + g + g^2 + \dots$, à peu près $\frac{1}{1 - g}$ : on divise par ce total pour garder le résultat dans la même plage, quel que soit le nombre d'octaves.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="Noise Texture › Detail">
+
+Le **Noise Texture** est déjà un fBm. **Detail** est le nombre d'octaves *en plus* de la première (Detail 0 = une octave, Detail 15 = seize), et il accepte des valeurs fractionnaires pour un fondu progressif. **Roughness** est le gain, **Lacunarity** la lacunarité. Le type (*fBM*, *Multifractal*, *Ridged Multifractal*, *Hybrid*…) remplace l'ancien node Musgrave.
+
+<NodeTree
+  nodes={[
+    { id: 't', titre: 'Texture Coordinate', categorie: 'entree', col: 0, sorties: ['Object:vecteur'] },
+    { id: 'n', titre: 'Noise Texture (fBM)', categorie: 'texture', col: 1, entrees: ['Vector:vecteur', 'Scale', 'Detail', 'Roughness', 'Lacunarity'], sorties: ['Fac', 'Color:couleur'] },
+    { id: 'c', titre: 'Color Ramp', categorie: 'convertisseur', col: 2, entrees: ['Fac'], sorties: ['Color:couleur'] },
+    { id: 'b', titre: 'Bump', categorie: 'vecteur', col: 2, entrees: ['Strength', 'Height'], sorties: ['Normal:vecteur'] },
+  ]}
+  liens={['t.Object > n.Vector', 'n.Fac > c.Fac', 'n.Fac > b.Height']}
+  legende="Detail 6, Roughness 0,5, Lacunarity 2 : un relief détaillé qui colorie et bosselle la surface."
+/>
+
+</Logiciel>
+<Logiciel id="gn" node="Noise Texture › Detail">
+
+Mêmes paramètres en Geometry Nodes. Pour un terrain, branche le Fac dans un **Set Position** sur Z : Detail entre 4 et 8 donne des montagnes crédibles. Au-delà, le détail devient plus petit que l'écart entre deux sommets de la grille et ne se voit plus : c'est du calcul perdu.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Noise › Levels">
+
+Dans le node **Noise**, **Levels** est le nombre d'octaves, **Level Scale** la lacunarité (2 par défaut). Le gain n'est pas exposé : il est fixé à 0,5. Chaque niveau ajoute un échantillonnage complet : 6 niveaux coûtent 6 fois une octave. Pour un terrain, on précalcule souvent le fBm dans une texture, ou on le fait dans un Custom node (voir [[custom-node-hlsl]]) pour régler le gain.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+float fbm(vec2 p, int octaves, float lacunarite, float gain) {
+  float somme = 0.0, amp = 1.0, total = 0.0;
+  for (int i = 0; i < octaves; i++) {
+    somme += amp * perlin(p);
+    total += amp;
+    p = p * lacunarite + vec2(1.7, 9.2);   // décalage : les octaves ne s'alignent pas
+    amp *= gain;
+  }
+  return somme / total;
+}
+```
+
+```python
+# Même chose en Python, pour une heightmap
+def fbm(x, y, octaves=6, lacunarite=2.0, gain=0.5):
+    somme, amp, total, f = 0.0, 1.0, 0.0, 1.0
+    for _ in range(octaves):
+        somme += amp * bruit(x * f, y * f)
+        total += amp
+        f *= lacunarite
+        amp *= gain
+    return somme / total
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Terrain de montagne
+
+Detail 6 à 8, Roughness 0,5, Lacunarity 2, sur un plan subdivisé en Geometry Nodes, puis un [[float-curve-color-ramp|Color Ramp]] sur la hauteur pour l'eau, l'herbe, la roche et la neige. Pour des crêtes vives, passe le type en *Ridged Multifractal*, qui replie chaque octave sur elle-même ($1 - |\operatorname{bruit}|$). L'étape suivante est l'[[terrain-erosion|érosion]].
+
+### Nuages et fumée
+
+Un fBm à 4 ou 5 octaves, coupé par un [[step-smoothstep|smoothstep]] large, donne des nuages ; anime la coordonnée W ou décale l'entrée avec le temps. Un gain plus faible (0,35) rend les bords cotonneux, un gain plus fort (0,65) les déchire.
+
+### Usure de surface en deux fréquences
+
+Plutôt qu'un seul fBm, combine une octave basse qui décide *où* il y a de la saleté et un fBm fin qui décide de son *grain*, multipliés ensemble : c'est plus contrôlable qu'un seul bruit à fort Detail. Voir [[masques]].
+
+## Pièges courants
+
+- **Scintillement de loin** : les octaves fines sont plus petites qu'un pixel. Réduis Detail pour les objets lointains, ou fais-le dépendre de la distance.
+- **Bruit plus gris en ajoutant des octaves** : additionner des bruits indépendants resserre le résultat autour de la moyenne. Recontraste avec un Map Range ou un Color Ramp.
+- **Gain au-delà de 0,7** : les petits détails pèsent presque autant que la forme générale, le bruit ressemble à de la neige télé. Redescends vers 0,5.
+- **Lacunarité exactement entière avec un bruit tuilable** : les octaves retombent sur la même grille et des motifs alignés apparaissent. Décale chaque octave ou prends 2,01 au lieu de 2.
+- **Coût** : en temps réel, chaque octave coûte un bruit complet. Quatre à six suffisent presque toujours dans un shader ; garde les huit octaves pour le précalcul.
+
+## Mini-défi
+
+Dans le module, pars d'une seule octave et monte jusqu'à six au moins en gardant une lacunarité proche de 2 et un gain entre 0,45 et 0,55. Passe ensuite sur **Octave seule** : combien pèse la dernière octave face à la première, d'après le tableau ?

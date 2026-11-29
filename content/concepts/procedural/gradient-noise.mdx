@@ -1,25 +1,153 @@
 ---
 slug: gradient-noise
 titre: "Perlin et gradient noise"
-statut: brouillon
+statut: publie
 domaine: procedural
 chapitre: bruits
 ordre: 2
 niveau: moyen
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Noise Texture, Noise, Perlin Noise]
+nodes: [Noise Texture, Noise, Perlin Noise, Noise > Gradient, Noise > Fast Gradient, Simplex]
+usages: [materiaux, terrain, vfx, scatter, stylise]
+nature: fondamental
 resume: "Le bruit de Perlin mélange des pentes aléatoires plutôt que des valeurs, pour un résultat plus naturel."
+description: >
+  Le bruit de Perlin, ou gradient noise, est le bruit que l'on utilise partout : c'est lui qui se cache
+  derrière le Noise Texture de Blender et le node Noise d'Unreal. Comme le value noise, il part d'une
+  grille. Mais au lieu de tirer une valeur au hasard à chaque coin, il tire une direction, une petite
+  flèche appelée gradient. Autour de chaque coin, le bruit monte dans le sens de la flèche et descend
+  derrière elle ; pile sur le coin, il vaut zéro. Techniquement, chaque coin contribue par le produit
+  scalaire entre sa flèche et la position du point par rapport au coin, et les quatre contributions sont
+  fondues par une courbe douce. Résultat : les bosses et les creux tombent entre les coins, jamais
+  dessus, et l'œil ne devine plus la grille. Le bruit paraît plus organique, plus régulier en taille de
+  taches, sans les alignements du value noise. Il ressemble à des nuages, à des collines, à de la fumée,
+  et une fois coupé par un seuil il donne des taches aux formes naturelles pour la mousse, la rouille ou
+  le camouflage. Ses variantes, simplex et Fast Gradient, changent la grille pour gagner en vitesse et
+  en isotropie. Seul, il reste assez lisse : on lui ajoute des octaves pour obtenir du détail. Le module
+  affiche les flèches de chaque coin et compare Perlin et value noise côte à côte, au même seuil.
 questions:
   - bruit naturel pour un terrain
   - taches organiques
   - à quoi sert la noise texture
   - bruit sans aspect de grille
   - nuages procéduraux
-synonymes: [Perlin, gradient noise, simplex, bruit de Perlin, noise texture]
-effets: [nuages, terrain, taches organiques]
+  - comment marche le bruit de perlin
+  - différence entre perlin et simplex
+  - noise texture blender explication
+  - bruit pour de la fumée
+synonymes: [Perlin, gradient noise, simplex, bruit de Perlin, noise texture, bruit de gradient, Fast Gradient, improved noise]
+effets: [nuages, terrain, taches organiques, fumée, camouflage, mousse, rouille]
 prerequis: [value-noise, produit-scalaire]
 suites: []
 alternatives: []
-module: null
-idee_module: "Gradients visibles sur la grille, comparaison avec le value noise"
+module: GradientNoisePlayground
+temps: 10
 ---
+
+## Intuition
+
+Reprends la feuille quadrillée du [[value-noise]]. Cette fois, à chaque croisement, tu ne notes pas une hauteur mais tu plantes une petite flèche dans une direction au hasard. Imagine que chaque flèche soulève le terrain devant elle et l'enfonce derrière, comme une pelle inclinée. Le relief final, c'est la somme douce de toutes ces pelles.
+
+Sur le croisement lui-même, la pelle ne soulève rien : le terrain vaut zéro. Les sommets et les vallées se forment donc entre les croisements, à des endroits qui varient d'une case à l'autre. C'est pour ça que le Perlin ne trahit pas sa grille.
+
+## La formule
+
+Comme pour le value noise, $i = \lfloor p \rfloor$ et $f = p - i$. Chaque coin $c$ reçoit un gradient $\col{orange}{\vec g_c}$, un vecteur unitaire de direction aléatoire, et contribue par un [[produit-scalaire]] avec la position relative du point :
+
+$$
+a = \col{orange}{\vec g_{00}} \cdot f
+\qquad
+b = \col{orange}{\vec g_{10}} \cdot (f - (1,0))
+\qquad
+c = \col{orange}{\vec g_{01}} \cdot (f - (0,1))
+\qquad
+d = \col{orange}{\vec g_{11}} \cdot (f - (1,1))
+$$
+
+On fond ensuite les quatre contributions avec la courbe quintique $u = 6f^5 - 15f^4 + 10f^3$ :
+
+$$
+n = \operatorname{lerp}\big(\operatorname{lerp}(a, b, u_x),\ \operatorname{lerp}(c, d, u_x),\ u_y\big)
+$$
+
+Le résultat oscille autour de 0, à peu près entre $-0{,}7$ et $0{,}7$ en 2D. Blender et Unreal le ramènent autour de 0,5 pour qu'il se branche directement dans un facteur.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="Noise Texture">
+
+Le **Noise Texture** est un Perlin. Avec **Detail** à 0, tu obtiens une seule couche de gradient noise ; au-dessus, Blender empile des octaves (voir [[fbm-octaves]]). **Scale** règle la taille des taches, **W** (en mode 4D) sert de graine ou s'anime pour faire bouiller le bruit, **Distortion** le tord.
+
+<NodeTree
+  nodes={[
+    { id: 't', titre: 'Texture Coordinate', categorie: 'entree', col: 0, sorties: ['Object:vecteur'] },
+    { id: 'n', titre: 'Noise Texture (Detail 0)', categorie: 'texture', col: 1, entrees: ['Vector:vecteur', 'Scale', 'Detail', 'Roughness'], sorties: ['Fac', 'Color:couleur'] },
+    { id: 'm', titre: 'Map Range (Smooth Step)', categorie: 'convertisseur', col: 2, entrees: ['Value', 'From Min', 'From Max'], sorties: ['Result'] },
+    { id: 'x', titre: 'Mix (Color)', categorie: 'couleur', col: 3, entrees: ['Factor', 'A:couleur', 'B:couleur'], sorties: ['Result:couleur'] },
+  ]}
+  liens={['t.Object > n.Vector', 'n.Fac > m.Value', 'm.Result > x.Factor']}
+  legende="Un Perlin coupé vers 0,5 : des taches organiques à bord propre."
+/>
+
+Le Fac du Noise Texture reste concentré autour de 0,5 : il atteint rarement 0 ou 1. Un Map Range ou un Color Ramp est presque toujours nécessaire pour en tirer un masque contrasté.
+
+</Logiciel>
+<Logiciel id="gn" node="Noise Texture">
+
+Même node en Geometry Nodes. Branché sur **Position**, il donne un champ : un **Set Position** avec un offset `Normal × (Fac − 0,5)` bosselle un maillage, un **Compare** sur Fac sélectionne une zone où semer des points. Garde Detail bas pour une déformation large et douce.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Noise (Gradient)">
+
+Dans le node **Noise**, l'option **Function** choisit l'algorithme : *Gradient - Texture Based* et *Fast Gradient - 3D Texture* sont des gradient noise rapides (le premier tuile, le second non), *Gradient - Computational* le calcule entièrement, *Simplex* est la variante sur grille triangulaire. **Levels** ajoute des octaves. Le node est coûteux en instructions : pour un grand plan, une texture de bruit précalculée est souvent préférable.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+vec2 gradient(vec2 c) {
+  float a = hash12(c) * 6.2831853;          // angle aléatoire par coin
+  return vec2(cos(a), sin(a));
+}
+
+float perlin(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(gradient(i),               f);
+  float b = dot(gradient(i + vec2(1, 0)),  f - vec2(1, 0));
+  float c = dot(gradient(i + vec2(0, 1)),  f - vec2(0, 1));
+  float d = dot(gradient(i + vec2(1, 1)),  f - vec2(1, 1));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);   // environ −0,7 à 0,7
+}
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Taches de mousse ou de rouille
+
+Un Perlin à moyenne échelle, coupé par un [[step-smoothstep|smoothstep]] serré autour de 0,5 : des taches aux contours naturels, sans alignement. Décale les deux bornes pour doser la quantité, combine avec un masque d'orientation pour ne garder que le dessus, voir [[masques]].
+
+### Bosseler une surface
+
+En Geometry Nodes ou en displacement, ajoute à chaque point sa normale multipliée par `(Fac − 0,5) × force`. Le centrage sur zéro compte : sans lui, tout l'objet gonfle au lieu de se bosseler.
+
+### Distordre un autre motif
+
+Ajouter un Perlin à la coordonnée d'entrée d'une autre texture (rayures, damier, Voronoi) la fait onduler. C'est le principe du [[domain-warping]], et du paramètre Distortion du Noise Texture.
+
+## Pièges courants
+
+- **Bruit gris et sans contraste** : normal, le Perlin reste autour de 0,5. Étire-le avec un [[map-range]] ou un Color Ramp avant de l'utiliser comme masque.
+- **Taches trop rondes et régulières** : une seule octave. Ajoute du Detail, ou mélange deux échelles.
+- **Lignes visibles sur les axes en 3D** : certaines implémentations rapides montrent des alignements à 45°. Décale l'entrée d'une valeur non entière, ou passe à une autre variante (simplex).
+- **Le bruit change quand je redimensionne l'objet** : il est en coordonnées Generated ou Object. Applique l'échelle, ou passe en coordonnées monde si l'objet ne bouge pas, voir [[coordonnees-texture]].
+- **Croire que la valeur est entre 0 et 1** : en code, le Perlin brut est signé. Ajoute 0,5 (ou fais `n * 0.5 + 0.5` selon l'implémentation) avant de l'utiliser comme facteur.
+
+## Mini-défi
+
+Dans le module, affiche les deux bruits **côte à côte**, coupés en taches, sans la grille. Lequel dessine des taches qui s'alignent sur les cases ? Monte ensuite le contraste du Perlin au-dessus de 1,3 pour que ses taches deviennent aussi franches que celles du value noise.

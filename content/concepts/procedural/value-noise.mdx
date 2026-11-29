@@ -1,25 +1,150 @@
 ---
 slug: value-noise
 titre: "Value noise"
-statut: brouillon
+statut: publie
 domaine: procedural
 chapitre: bruits
 ordre: 1
 niveau: moyen
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Noise Texture, White Noise, Mix]
+nodes: [White Noise Texture, Noise Texture, Mix, Noise > Value, Noise > Fast Gradient]
+usages: [materiaux, terrain, vfx, scatter]
+nature: fondamental
 resume: "Des valeurs aléatoires sur une grille, mélangées en douceur, donnent le bruit le plus simple."
+description: >
+  Le value noise est le bruit procédural le plus simple à comprendre, et la porte d'entrée de tous les
+  autres. On découpe l'espace en une grille régulière, on tire une valeur au hasard entre 0 et 1 pour
+  chaque coin de la grille, puis on remplit l'intérieur de chaque case en mélangeant les quatre coins
+  qui l'entourent. Sans mélange, on obtient des carreaux de gris : c'est un White Noise posé sur une
+  grille. Avec un mélange linéaire, les carreaux se fondent mais la pente casse à chaque ligne de la
+  grille, ce qui dessine des arêtes en étoile bien visibles dès qu'on éclaire le bruit comme un relief.
+  Avec une courbe de lissage comme smoothstep ou la courbe quintique, les cassures disparaissent et on
+  obtient des taches douces et aléatoires. Le hasard vient d'une fonction de hash : la même case donne
+  toujours la même valeur, donc le bruit est stable d'une image à l'autre, et changer la graine donne un
+  autre tirage. L'échelle règle le nombre de cases, donc la taille des taches. Le value noise sert de
+  base aux variations douces de couleur, aux masques de saleté, aux déplacements légers ; il a toutefois
+  un petit défaut, un aspect légèrement aligné sur la grille, que le bruit de Perlin corrige. Blender ne
+  l'expose pas sous ce nom, mais son White Noise et ses interpolations permettent de le reconstruire, et
+  Unreal le propose dans le node Noise en mode Value.
 questions:
   - bruit simple et doux
   - comment est fait un bruit
   - taches aléatoires lisses
   - bruit à partir d'une grille
   - différence entre value noise et perlin
-synonymes: [value noise, bruit de valeur, noise simple, bruit interpolé]
-effets: [taches, variations douces]
+  - pourquoi mon bruit a l'air carré
+  - bruit qui ne change pas à chaque image
+  - comment coder un bruit soi même
+synonymes: [value noise, bruit de valeur, noise simple, bruit interpolé, bruit de valeurs, lattice noise]
+effets: [taches, variations douces, saleté, variation de couleur]
 prerequis: [hash, interpolation-bilineaire]
-suites: []
+suites: [gradient-noise]
 alternatives: []
-module: null
-idee_module: "Grille de valeurs aléatoires puis interpolation, pas à pas"
+module: ValueNoisePlayground
+temps: 10
 ---
+
+## Intuition
+
+Pose une feuille quadrillée sur la table et, à chaque croisement, écris un nombre tiré au dé entre 0 et 1. Pour connaître la valeur n'importe où dans une case, tu regardes ses quatre coins et tu fais une moyenne pondérée : plus tu es près d'un coin, plus sa valeur compte. Voilà un value noise.
+
+Tout le travail est dans la façon de pondérer. Un mélange trop simple laisse deviner le quadrillage ; une bonne courbe de lissage le fait disparaître, et il ne reste que des taches douces.
+
+## La formule
+
+Pour un point $p$, on sépare la case et la position dans la case :
+
+$$
+i = \lfloor p \rfloor \qquad f = p - i \quad (\text{entre } 0 \text{ et } 1)
+$$
+
+Les quatre coins reçoivent une valeur aléatoire par une fonction de [[hash]] : $a = h(i)$, $b = h(i + (1,0))$, $c = h(i + (0,1))$, $d = h(i + (1,1))$. On lisse $f$, puis on fait une [[interpolation-bilineaire]] :
+
+$$
+u = 6f^5 - 15f^4 + 10f^3
+\qquad
+n = \operatorname{lerp}\big(\operatorname{lerp}(a, b, u_x),\ \operatorname{lerp}(c, d, u_x),\ u_y\big)
+$$
+
+Avec $u = f$ (linéaire), la pente saute à chaque ligne. Avec $u = 3f^2 - 2f^3$ (le [[step-smoothstep|smoothstep]]), la pente est nulle sur les lignes. La courbe **quintique** ci-dessus annule aussi la courbure : c'est elle qu'utilisent les bruits modernes. L'**échelle** multiplie $p$ avant tout le reste : plus elle est grande, plus il y a de cases, plus les taches sont petites.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="White Noise Texture">
+
+Blender n'a pas de node « Value Noise » : son Noise Texture est un bruit de gradient (voir [[gradient-noise]]). Mais on reconstruit très bien les deux étapes. **Snap** (dans un Vector Math) arrondit la position à la case, et **White Noise Texture** donne une valeur aléatoire par case : c'est la grille de coins, sans mélange.
+
+<NodeTree
+  nodes={[
+    { id: 't', titre: 'Texture Coordinate', categorie: 'entree', col: 0, sorties: ['Object:vecteur'] },
+    { id: 'm', titre: 'Vector Math (Scale)', categorie: 'vecteur', col: 1, entrees: ['Vector:vecteur', 'Scale'], sorties: ['Vector:vecteur'] },
+    { id: 's', titre: 'Vector Math (Snap)', categorie: 'vecteur', col: 2, entrees: ['Vector:vecteur', 'Increment:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'w', titre: 'White Noise Texture', categorie: 'texture', col: 3, entrees: ['Vector:vecteur', 'W'], sorties: ['Value', 'Color:couleur'] },
+  ]}
+  liens={['t.Object > m.Vector', 'm.Vector > s.Vector', 's.Vector > w.Vector']}
+  legende="Les carreaux du value noise sans interpolation. W est la graine."
+/>
+
+Pour le lissage, il faut quatre White Noise décalés d'une case et trois **Mix** pilotés par la position dans la case (Vector Math *Fraction*, puis un Map Range en *Smoother Step*). C'est long à câbler : en production, on prend le Noise Texture avec **Detail** à 0.
+
+</Logiciel>
+<Logiciel id="gn" node="White Noise Texture">
+
+Les mêmes nodes existent en Geometry Nodes. Branche **Position** dans un **White Noise Texture** à travers un *Snap* : chaque point d'une même case reçoit la même valeur aléatoire, ce qui donne par exemple une couleur ou une échelle par « bloc » de ville. Pour une variation douce, le **Noise Texture** suffit.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Noise (Value)">
+
+Le node **Noise** a une option **Function** : *Value* donne exactement ce bruit, avec **Scale**, **Levels** (nombre d'octaves) et **Output Min / Max**. *Fast Gradient* et *Gradient* sont les bruits de pente. Le Value est le moins cher des modes 3D, utile pour une variation discrète sur un grand nombre d'objets.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);   // quintique
+  float a = hash12(i);
+  float b = hash12(i + vec2(1.0, 0.0));
+  float c = hash12(i + vec2(0.0, 1.0));
+  float d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Variation de couleur douce
+
+Branche un value noise à grande échelle (peu de cases) dans le facteur d'un Mix entre deux teintes proches : un mur, un sol ou une peau gagnent des variations lentes qui cassent l'aspect « numérique ». Garde un contraste faible, l'œil le lit comme de l'usure, pas comme un motif.
+
+### Une valeur par bloc
+
+Sans interpolation, le bruit donne une valeur constante par case. Dans une ville procédurale ou un sol en dalles, c'est exactement ce qu'il faut pour donner à chaque bloc sa propre hauteur, sa propre teinte ou sa propre usure. C'est aussi la base des [[voronoi-worley|cellules de Voronoi]], où la grille sert à placer un point par case.
+
+### Base d'un fBm
+
+Additionner plusieurs value noise de plus en plus fins donne un relief détaillé, voir [[fbm-octaves]]. Le value noise y suffit quand le coût compte plus que la qualité, par exemple pour un déplacement de particules.
+
+## Pièges courants
+
+- **Bruit en escalier** : l'interpolation est en « plus proche » (Snap sans Mix). Ajoute le lissage.
+- **Arêtes en étoile** : l'interpolation est linéaire. Elles se voient surtout quand le bruit sert de relief ou de normale. Passe en smoothstep ou en quintique.
+- **Bruit qui scintille** : le hash utilise `sin()` avec de grands nombres et donne des résultats différents selon les cartes graphiques. Préfère un hash sans sinus comme ci-dessus.
+- **Motif qui se répète** : la grille est trop petite pour l'objet, ou l'échelle est entière et le hash a une période. Change la graine ou décale l'entrée.
+- **Taches alignées sur les axes** : c'est la limite du value noise lui-même, ses extrêmes tombent sur les coins de la grille. Pour un aspect plus organique, passe au [[gradient-noise]].
+
+## Mini-défi
+
+Dans le module, éclaire le bruit comme un relief et cache la grille. Passe d'une interpolation à l'autre : laquelle ne laisse plus aucune arête vive le long des lignes, même là où la lumière est rasante ?

@@ -1,25 +1,143 @@
 ---
 slug: float-curve-color-ramp
 titre: "Float Curve, Color Ramp et Curve Atlas"
-statut: brouillon
+statut: publie
 domaine: interpolation
 chapitre: interpolation-remapping
 ordre: 5
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Color Ramp, Float Curve, RGB Curves, CurveAtlasRowParameter]
+nodes: [Color Ramp, Float Curve, RGB Curves, Vector Curves, CurveAtlasRowParameter, Curve Atlas, Gradient Map]
+usages: [materiaux, terrain, stylise, vfx, ui-technique]
+nature: technique
 resume: Dessiner à la main la réponse d'une valeur (Float Curve) ou sa couleur (Color Ramp) au lieu de l'écrire en formule.
+description: >
+  Une Color Ramp prend une valeur entre 0 et 1 et la transforme en couleur, selon une rampe qu'on règle
+  à la souris : des arrêts posés le long d'une barre, chacun avec sa couleur, et une interpolation entre
+  eux. C'est l'outil universel pour colorier un bruit noir et blanc, transformer une hauteur en eau,
+  herbe, roche et neige, ou faire un gradient map à la manière de Photoshop. Avec deux arrêts noir et
+  blanc rapprochés, elle sert aussi à recontraster un masque. Son interpolation change tout : Linear fond
+  les couleurs, Ease adoucit les départs et arrivées, Constant fait des paliers nets, comme pour un
+  ombrage toon. La Float Curve fait la même chose pour un nombre : on dessine la courbe qui dit quelle
+  valeur ressort pour chaque valeur entrante. En la tirant sous la diagonale, on assombrit et on raréfie
+  les hautes valeurs ; au-dessus, on les éclaircit ; une courbe en S augmente le contraste. Ces deux
+  nodes remplacent une formule qu'on aurait du mal à écrire, et se règlent à l'œil en regardant le
+  résultat. Dans Unreal, les mêmes rampes se dessinent comme des Curve Linear Color, rangées dans un
+  Curve Atlas et lues dans le matériau avec Curve Atlas Row Parameter. Le module enchaîne une Float Curve
+  et une Color Ramp à trois arrêts sur un bruit, un dégradé ou un relief.
 questions:
   - colorier un bruit noir et blanc
   - régler le contraste d'un masque à la main
   - transformer un dégradé en plusieurs couleurs
   - courbe personnalisée pour une valeur
   - gradient map
-synonymes: [color ramp, float curve, gradient map, curve atlas, rampe de couleurs, valtorgb]
-effets: [colorisation, contraste personnalisé, gradient map]
+  - colorier un terrain selon l'altitude
+  - color ramp constant pour un effet toon
+  - équivalent color ramp dans unreal
+  - float curve geometry nodes à quoi ça sert
+synonymes: [color ramp, float curve, gradient map, curve atlas, rampe de couleurs, valtorgb, colorramp, courbe, rampe, RGB curves, lookup table, LUT]
+effets: [colorisation, contraste personnalisé, gradient map, paliers toon, couleurs d'altitude]
 prerequis: [map-range]
 suites: []
 alternatives: []
-module: null
-idee_module: "Éditer une courbe ou une rampe et voir l'effet sur un dégradé et un relief"
+module: ColorRampPlayground
+temps: 8
 ---
+
+## Intuition
+
+Une Color Ramp, c'est une règle graduée de 0 à 1 sur laquelle tu colles des pastilles de couleur. Pour chaque pixel, tu lis sa valeur, tu poses le doigt à cet endroit de la règle et tu prends la couleur qui s'y trouve. Un bruit gris devient un terrain, un dégradé devient un coucher de soleil.
+
+La Float Curve est la même règle, mais au lieu de couleurs, elle porte une courbe : elle répond à la question « pour 0,3 en entrée, combien en sortie ? ». Tu la dessines au lieu de l'écrire.
+
+## La formule
+
+Une Color Ramp à arrêts $(\col{bleu}{p_1}, C_1), (\col{vert}{p_2}, C_2), \dots$ trouve les deux arrêts qui entourent la valeur $x$, puis fait un [[lerp]] entre leurs couleurs :
+
+$$
+t = \frac{x - \col{bleu}{p_1}}{\col{vert}{p_2} - \col{bleu}{p_1}}
+\qquad
+\text{couleur} = \operatorname{lerp}(C_1, C_2, \operatorname{interp}(t))
+$$
+
+$t$ est un [[inverse-lerp]], et $\operatorname{interp}$ dépend du mode : $t$ en *Linear*, $3t^2 - 2t^3$ en *Ease*, $\operatorname{step}(1, t)$ en *Constant*. Avant le premier arrêt et après le dernier, la couleur reste celle de l'arrêt.
+
+Une Float Curve est une fonction $y = f(x)$ définie par des points de contrôle et lissée entre eux. Avec deux points seulement, $(0, 0)$ et $(1, 1)$, c'est l'identité ; tout point posé ailleurs plie la réponse. Un [[map-range]] est une Float Curve droite ; un [[step-smoothstep|smoothstep]] en est une en S.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="Color Ramp">
+
+**Color Ramp** (Converter) : clique sur la barre pour ajouter un arrêt, glisse-le, choisis sa couleur ; l'interpolation est dans la liste à gauche. **Float Curve** et **RGB Curves** donnent la courbe à dessiner. Les deux nodes acceptent un **Factor** pour doser l'effet.
+
+<NodeTree
+  nodes={[
+    { id: 'n', titre: 'Noise Texture', categorie: 'texture', col: 0, entrees: ['Vector:vecteur', 'Scale', 'Detail'], sorties: ['Fac', 'Color:couleur'] },
+    { id: 'f', titre: 'Float Curve', categorie: 'convertisseur', col: 1, entrees: ['Factor', 'Value'], sorties: ['Value'] },
+    { id: 'r', titre: 'Color Ramp', categorie: 'convertisseur', col: 2, entrees: ['Fac'], sorties: ['Color:couleur', 'Alpha'] },
+    { id: 'b', titre: 'Principled BSDF', categorie: 'shader', col: 3, entrees: ['Base Color:couleur', 'Roughness'], sorties: ['BSDF:shader'] },
+  ]}
+  liens={['n.Fac > f.Value', 'f.Value > r.Fac', 'r.Color > b.Base Color']}
+  legende="La courbe plie le bruit, la rampe le colorie : eau, herbe, roche, neige."
+/>
+
+La même rampe peut aussi piloter la **Roughness** : branche une seconde Color Ramp en noir et blanc sur le même Fac, pour que l'eau soit lisse et la roche rugueuse.
+
+</Logiciel>
+<Logiciel id="gn" node="Float Curve">
+
+En Geometry Nodes, **Float Curve** remodèle un champ : la hauteur d'un terrain (plateaux, falaises), un profil le long d'une courbe (*Spline Parameter* › Float Curve › rayon du **Set Curve Radius**), la taille des instances selon une distance. **Color Ramp** existe aussi et donne une couleur ou, via son canal, une valeur.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="CurveAtlasRowParameter">
+
+Unreal n'a pas de rampe éditable dans le graphe. On crée un asset **Curve Linear Color** (la rampe), on le range dans un **Curve Atlas**, et le node **CurveAtlasRowParameter** le lit : son entrée est la valeur à colorier, son paramètre la ligne de l'atlas. Chaque instance de matériau peut choisir une autre rampe. Pour un remappage simple, un **Lerp** entre trois couleurs piloté par des SmoothStep suffit.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+// Color Ramp à trois arrêts, interpolation Ease
+vec3 rampe(float x) {
+  if (x <= p1) return c1;
+  if (x <= p2) return mix(c1, c2, smoothstep(p1, p2, x));
+  if (x <= p3) return mix(c2, c3, smoothstep(p2, p3, x));
+  return c3;
+}
+```
+
+```python
+# Lire la rampe d'un node Color Ramp depuis Python (Blender)
+ramp = mat.node_tree.nodes["Color Ramp"].color_ramp
+couleur = ramp.evaluate(0.42)
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Terrain coloré par l'altitude
+
+La hauteur d'un [[fbm-octaves|fBm]] dans une Color Ramp à quatre arrêts : bleu jusqu'à 0,4, vert, brun, blanc au-dessus de 0,68. Rapproche deux arrêts pour une limite franche (le rivage), écarte-les pour une transition (la neige qui se raréfie). Une Float Curve avant la rampe aplatit les plaines ou creuse les vallées sans toucher aux couleurs.
+
+### Masque recontrasté
+
+Deux arrêts, noir et blanc, rapprochés autour de 0,5 : un bruit gris devient un masque net. C'est l'équivalent à la souris d'un smoothstep, et le premier réflexe pour exploiter un Noise Texture, voir [[masques]].
+
+### Ombrage toon en paliers
+
+Le facteur d'éclairage (par exemple le [[lambert|N·L]]) dans une Color Ramp en *Constant* à trois couleurs : ombre, ton moyen, lumière. Chaque arrêt fixe la limite d'une bande, voir [[toon-shading]].
+
+## Pièges courants
+
+- **Rampe qui ne fait rien** : l'entrée ne couvre qu'une petite partie de 0 à 1 (un Noise Texture reste autour de 0,5). Regarde la valeur avec un Viewer, puis resserre les arrêts sur la plage utile, ou étire avant avec un Map Range.
+- **Couleurs délavées entre deux arrêts** : le mélange se fait en RGB. Ajoute un arrêt intermédiaire, ou passe le mode de couleur de la rampe en HSV.
+- **Paliers crénelés en Constant** : comme un step, la limite tombe entre deux pixels. Pour un rendu propre, garde Linear avec deux arrêts très proches.
+- **Impossible à animer ou à exposer** : les arrêts d'une Color Ramp ne se branchent pas. Si une limite doit bouger, reconstruis-la avec un Map Range ou un Mix dont les entrées sont des sockets.
+- **Float Curve écrêtée** : la courbe de Blender ne sort pas de son cadre de 0 à 1 par défaut. Élargis le cadre (Clipping) si ta valeur dépasse.
+
+## Mini-défi
+
+Dans le module, sur le bruit, obtiens trois zones de couleur à bord franc avec l'interpolation **Constant**. Active ensuite la Float Curve et tire son point vers le bas, entrée au-dessus de 0,5 et sortie sous 0,3, pour que la troisième couleur ne reste plus que sur les sommets.
