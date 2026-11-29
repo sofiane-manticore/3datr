@@ -1,25 +1,177 @@
 ---
 slug: uv-mapping
 titre: "UV mapping et îlots"
-statut: brouillon
+statut: publie
 domaine: uv-textures
 chapitre: coordonnees-uv
 ordre: 1
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [UV Map, Texture Coordinate > UV, TexCoord]
+nodes: [UV Map, Texture Coordinate > UV, UV Unwrap, Pack UV Islands, TexCoord]
+usages: [materiaux, hard-surface, terrain]
+nature: fondamental
 resume: Les UV déplient la surface 3D sur un plan 2D pour savoir quel pixel de texture va où.
+description: >
+  Le UV mapping, c'est le patron de couture d'un objet 3D. On découpe la surface le long de
+  coutures (seams), on la met à plat, et chaque morceau obtenu, appelé îlot, est rangé dans
+  un carré de coordonnées allant de 0 à 1. U est l'axe horizontal de ce carré, V l'axe vertical.
+  Chaque coin de face du maillage reçoit ainsi une adresse dans la texture : quand le moteur
+  dessine un pixel de la surface, il lit la couleur de l'image à cette adresse. Sans UV, une
+  image ne sait pas où se poser ; avec de mauvais UV, la texture apparaît étirée, floue,
+  retournée en miroir, ou coupée par des raccords visibles. Les îlots se déplacent, tournent
+  et changent d'échelle dans l'éditeur d'UV : la texture glisse alors sur le modèle. Leur taille
+  relative fixe la densité de texels, c'est-à-dire la netteté de chaque partie. Des îlots qui se
+  chevauchent partagent les mêmes pixels, ce qui est pratique pour répéter un motif mais gênant
+  pour peindre ou baker des ombres. On retrouve les UV partout : dépliage dans Blender, attribut
+  de coin de face dans Geometry Nodes, node UV Map ou Texture Coordinate dans le Shader Editor,
+  TexCoord dans les matériaux Unreal, attribut uv dans un shader GLSL ou HLSL. C'est la base de
+  tout texturage par image, des décalcomanies, du baking, des normal maps et des lightmaps.
 questions:
   - ma texture est déformée
   - déplier un objet
   - à quoi servent les UV
   - coutures visibles
   - pourquoi ma texture ne s'affiche pas correctement
-synonymes: [UV, UV map, unwrap, dépliage, îlots, UV islands, coordonnées UV]
-effets: [texturage, décalcomanies]
+  - texture étirée sur les côtés
+  - texte de ma texture à l'envers en miroir
+  - comment placer une décalcomanie sur un objet
+  - où mettre les seams
+synonymes: [UV, UV map, unwrap, dépliage, îlots, UV islands, coordonnées UV, seams, coutures, UV layout]
+effets: [texturage, décalcomanies, baking, lightmaps]
 prerequis: [anatomie-maillage]
 suites: []
-alternatives: []
-module: null
+alternatives: [triplanar]
+module: UvMappingPlayground
 idee_module: "Déplier un cube, déplacer les îlots et voir le damier bouger sur le modèle"
+temps: 12
 ---
+
+## Intuition
+
+Pense à une boîte en carton qu'on déplie pour l'imprimer à plat : on la coupe le long de quelques arêtes, on l'étale, on imprime le motif, puis on la replie. Le UV mapping fait exactement ça avec un objet 3D. Les arêtes coupées sont les **coutures** (seams), chaque morceau mis à plat est un **îlot**, et la feuille d'impression est la texture, repérée par deux axes : **U** à l'horizontale et **V** à la verticale, de 0 à 1.
+
+Chaque coin de face du [[anatomie-maillage|maillage]] reçoit ainsi une adresse dans l'image. Déplace un îlot sur la feuille et la texture glisse sur l'objet ; agrandis-le et il reçoit plus de pixels, donc plus de détails.
+
+## La formule
+
+Les UV sont une fonction qui envoie chaque point de la surface vers un point du carré de texture. Pour une image de $W \times H$ pixels, le pixel lu se trouve à :
+
+$$
+\text{pixel} = \left(\col{rouge}{u}\times W,\; (1-\col{vert}{v})\times H\right)
+$$
+
+Le $1-\col{vert}{v}$ vient de ce que V monte (Blender, OpenGL) alors que les lignes d'une image se comptent du haut. Déplacer, tourner ou agrandir un îlot applique à tous ses points la même transformation autour de son centre $c$ :
+
+$$
+\begin{pmatrix}\col{rouge}{u'}\\ \col{vert}{v'}\end{pmatrix} = c + \col{orange}{s}\; R(\col{bleu}{\theta})\left(\begin{pmatrix}\col{rouge}{u}\\ \col{vert}{v}\end{pmatrix} - c\right) + \col{violet}{t}
+$$
+
+avec $\col{orange}{s}$ l'échelle, $R(\col{bleu}{\theta})$ la rotation et $\col{violet}{t}$ le décalage. La netteté d'une face dépend de l'aire $A$ qu'elle occupe dans le carré : une face de 1 m² reçoit $\sqrt{A}\times W$ pixels par mètre, c'est la [[densite-texels|densité de texels]].
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="UV Unwrap › Pack UV Islands">
+
+Dans Geometry Nodes, les UV sont un **attribut 2D sur le domaine Face Corner** : un même sommet peut avoir plusieurs UV, un par face qui le touche, et c'est ce qui crée les coutures. Les primitives (Cube, Grid, UV Sphere…) sortent déjà un champ **UV Map**. Pour une géométrie construite à la main, **UV Unwrap** déplie selon les arêtes marquées en couture, **Pack UV Islands** range les îlots dans le carré 0–1, puis **Store Named Attribute** l'enregistre sous le nom attendu par le matériau.
+
+<NodeTree
+  nodes={[
+    { id: 'geo', titre: 'Group Input', categorie: 'entree', col: 0, sorties: ['Geometry:geometrie'] },
+    { id: 'seam', titre: 'Edge Angle', categorie: 'entree', col: 0, sorties: ['Unsigned Angle:float'] },
+    { id: 'cmp', titre: 'Compare', categorie: 'math', col: 1, entrees: ['A:float', 'B:float'], sorties: ['Result:booleen'] },
+    { id: 'unwrap', titre: 'UV Unwrap', categorie: 'geometrie', col: 2, entrees: ['Seam:booleen', 'Margin:float'], sorties: ['UV:vecteur'] },
+    { id: 'pack', titre: 'Pack UV Islands', categorie: 'geometrie', col: 3, entrees: ['UV:vecteur', 'Margin:float'], sorties: ['UV:vecteur'] },
+    { id: 'store', titre: 'Store Named Attribute', categorie: 'geometrie', col: 4, entrees: ['Geometry:geometrie', 'Value:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['seam.Unsigned Angle > cmp.A', 'cmp.Result > unwrap.Seam', 'unwrap.UV > pack.UV', 'geo.Geometry > store.Geometry', 'pack.UV > store.Value']}
+  legende="Compare (A > 60°) marque les arêtes vives comme coutures. Store Named Attribute : type 2D Vector, domaine Face Corner, nom « UVMap »."
+/>
+
+</Logiciel>
+<Logiciel id="blender-shader" node="UV Map · Texture Coordinate › UV">
+
+Un **Image Texture** sans rien dans son entrée *Vector* utilise déjà la carte UV active. Pour choisir une autre carte, branche un node **UV Map** (Add › Input › UV Map) et sélectionne-la par son nom ; **Texture Coordinate › UV** donne toujours la carte active. Entre les deux, un node **Mapping** décale, tourne ou répète la texture sans toucher au dépliage, voir [[tiling-offset-rotation]].
+
+<NodeTree
+  nodes={[
+    { id: 'uv', titre: 'UV Map', categorie: 'entree', col: 0, sorties: ['UV:vecteur'] },
+    { id: 'img', titre: 'Image Texture', categorie: 'texture', col: 1, entrees: ['Vector:vecteur'], sorties: ['Color:couleur', 'Alpha:float'] },
+    { id: 'bsdf', titre: 'Principled BSDF', categorie: 'shader', col: 2, entrees: ['Base Color:couleur'], sorties: ['BSDF:shader'] },
+  ]}
+  liens={['uv.UV > img.Vector', 'img.Color > bsdf.Base Color']}
+  legende="Le dépliage lui-même se fait dans l'espace de travail UV Editing : marque les coutures (Ctrl+E › Mark Seam), puis U › Unwrap."
+/>
+
+Astuce de lecture : branche **Texture Coordinate › UV** directement sur *Base Color*. Rouge = U, vert = V, c'est la texture « Couleur = UV » du module.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="TexCoord">
+
+Le node **TexCoord** (raccourci : U + clic) donne les UV du mesh. Son réglage *Coordinate Index* choisit le canal : 0 pour les textures, souvent 1 pour la lightmap, que l'éditeur de Static Mesh peut générer seul (*Generate Lightmap UVs*). *UTiling* et *VTiling* répètent la texture. Branche-le dans l'entrée *UVs* d'un **Texture Sample**.
+
+Attention : dans Unreal, l'origine des UV est en **haut** à gauche, alors que Blender la place en bas à gauche. L'import FBX convertit tout seul ; seul un calcul fait à la main sur V (dégradé, masque) peut se retrouver à l'envers.
+
+</Logiciel>
+<Logiciel id="code">
+
+Les UV voyagent comme un attribut de sommet, puis sont interpolés pour chaque pixel :
+
+```glsl
+// three.js : l'attribut s'appelle « uv »
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+
+// fragment shader
+uniform sampler2D uTexture;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = texture2D(uTexture, vUv);
+}
+```
+
+```python
+import bpy
+mesh = bpy.context.object.data
+uv = mesh.uv_layers.active.data
+# Une UV par coin de face (loop), pas par sommet
+for poly in mesh.polygons:
+    for li in poly.loop_indices:
+        print(poly.index, mesh.loops[li].vertex_index, tuple(uv[li].uv))
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Déplier un objet hard-surface proprement
+
+Marque les coutures sur les arêtes vives et là où l'œil ne va pas (dessous, arrière, angles intérieurs), puis **Unwrap**. Vérifie avec un damier : les cases doivent rester carrées et de la même taille partout. Termine par **Pack Islands** avec une marge de quelques pixels pour que les filtrages ne débordent pas d'un îlot à l'autre. Une taille de case homogène, c'est une [[densite-texels]] homogène.
+
+### Poser une décalcomanie
+
+Ajoute une deuxième carte UV réservée au logo : agrandis l'îlot de la zone qui porte le logo jusqu'à ce qu'il occupe tout le carré, et laisse le reste minuscule dans un coin. Dans le shader, un **UV Map** pointé sur cette carte lit l'image du logo et son alpha sert de masque de mélange. Le dépliage principal reste intact pour les autres textures.
+
+### Superposer exprès pour gagner de la place
+
+Les faces symétriques (les deux flancs d'une caisse, les roues d'un véhicule) peuvent partager le même îlot : elles reçoivent les mêmes pixels, donc deux fois plus de détail pour la même texture. C'est très courant en jeu vidéo. En revanche, une texture bakée (ombres, [[ambient-occlusion]]) ou une lightmap exige des îlots qui ne se chevauchent pas : prévois une carte UV séparée pour elles, voir [[baking]].
+
+## Pièges courants
+
+- **Texture étirée en rayures** : une face est écrasée dans les UV (souvent après une projection depuis une seule vue). Dans le module, choisis *Projection* : les côtés du cube deviennent un trait. Redéplie avec des coutures plutôt que de projeter.
+- **Texte ou motif en miroir** : l'îlot est retourné. Sur une normal map, ça inverse aussi le relief. Retourne l'îlot (dans Blender : U › Mirror) ou vérifie avec une texture qui contient du texte.
+- **Cases de tailles différentes** : la densité de texels n'est pas homogène, certaines zones seront floues à côté d'autres nettes. Utilise *Average Islands Scale* avant de ranger.
+- **Raccord visible** : la couture passe à un endroit trop exposé, ou les deux côtés n'ont pas la même orientation. Déplace la couture vers une zone cachée ou une arête vive.
+- **Rien ne s'affiche ou tout est uni** : l'objet n'a pas de carte UV, ou le matériau lit une carte au mauvais nom. Les modèles venus de Geometry Nodes doivent enregistrer l'attribut avec **Store Named Attribute** en Face Corner. Pour un objet sans UV, une projection [[triplanar]] ou des [[coordonnees-texture|coordonnées Object ou Generated]] dépannent.
+
+<Encadre type="info" titre="Pourquoi un coin de face et pas un sommet">
+Sur une couture, un même sommet appartient à deux îlots : il a deux adresses dans la texture. C'est pour ça que Blender stocke les UV par coin de face (loop) et que les moteurs dupliquent les sommets le long des coutures.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, passe en dépliage **Empilées** : les six faces sont posées les unes sur les autres et couvrent tout le carré. Réduis-les, puis range-les toutes dans le carré 0–1, **sans chevauchement** et **à la même taille**. Le bouton *Même échelle pour tous* et l'aimantation au 1/64 t'aideront. Quelle est la plus grande échelle qui le permet ?
