@@ -1,3 +1,5 @@
+import type { Lien } from './catalog.js'
+
 /**
  * Syntaxe de lien dans le texte MDX : [[slug]] ou [[slug|texte affiché]].
  * Partagé entre le compilateur de contenu et le rendu des pages.
@@ -42,4 +44,27 @@ export function trouverCycles(aretes: Map<string, string[]>): string[][] {
 
   for (const n of [...aretes.keys()].sort()) if ((etat.get(n) ?? BLANC) === BLANC) visiter(n)
   return cycles
+}
+
+type ConceptLie = { slug: string; prerequis: string[]; suites: string[]; alternatives: string[]; cites: string[] }
+
+/**
+ * Liens typés dédoublonnés : un seul lien par paire, le plus fort l'emporte
+ * (prérequis > suite > alternative > cité). Partagé par la compilation (graph.json) et l'API.
+ */
+export function construireLiens(concepts: ConceptLie[]): Lien[] {
+  const liens: Lien[] = []
+  const paires = new Set<string>()
+  const pousser = (l: Lien) => {
+    const k = l.from < l.to ? `${l.from}|${l.to}` : `${l.to}|${l.from}`
+    if (l.from === l.to || paires.has(k)) return
+    paires.add(k)
+    liens.push(l)
+  }
+  const tries = [...concepts].sort((a, b) => a.slug.localeCompare(b.slug))
+  for (const c of tries) for (const p of c.prerequis) pousser({ from: p, to: c.slug, type: 'prerequis' })
+  for (const c of tries) for (const s of c.suites) pousser({ from: c.slug, to: s, type: 'suite' })
+  for (const c of tries) for (const a of c.alternatives) pousser({ from: c.slug, to: a, type: 'alternative' })
+  for (const c of tries) for (const s of c.cites) pousser({ from: c.slug, to: s, type: 'cite' })
+  return liens
 }

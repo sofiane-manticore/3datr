@@ -10,6 +10,7 @@ import { LienConcept } from './LienConcept'
 import { Logiciel, Logiciels } from './Logiciels'
 import { NodeTree } from './NodeTree'
 import { NavigationChapitre, PourAllerPlusLoin } from './PourAllerPlusLoin'
+import { Retour } from './Retour'
 
 /** Marqueur posé par le plugin remark-sections autour de chaque section rédigée. */
 function Section({ children }: { id: IdSectionRedigee; children?: ReactNode }) {
@@ -82,6 +83,7 @@ export function PageConcept({ donnees, Contenu }: { donnees: DonneesConcept; Con
             <PourAllerPlusLoin />
           </BlocSection>
           {redigee('defi')}
+          <Retour />
           <NavigationChapitre />
         </article>
         <Sommaire ids={presentes.map((s) => s.id).filter((id) => id !== 'en-tete')} />

@@ -1,26 +1,11 @@
 import { createHash } from 'node:crypto'
-import { VERSION_FORMAT, type Catalogue, type ConceptCompile, type Graphe, type Lien } from '@3datr/core'
+import { VERSION_FORMAT, construireLiens as construireLiensCore, type Catalogue, type ConceptCompile, type Graphe, type Lien } from '@3datr/core'
 import { disposer } from './disposition.js'
 import type { ContenuValide } from './valider.js'
 
-const cle = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`)
-
 /** Liens typés dédoublonnés : un seul lien par paire, le plus fort l'emporte. */
 export function construireLiens(contenu: ContenuValide): Lien[] {
-  const liens: Lien[] = []
-  const paires = new Set<string>()
-  const pousser = (l: Lien) => {
-    const k = cle(l.from, l.to)
-    if (l.from === l.to || paires.has(k)) return
-    paires.add(k)
-    liens.push(l)
-  }
-  const tries = [...contenu.concepts].sort((a, b) => a.slug.localeCompare(b.slug))
-  for (const c of tries) for (const p of c.prerequis) pousser({ from: p, to: c.slug, type: 'prerequis' })
-  for (const c of tries) for (const s of c.suites) pousser({ from: c.slug, to: s, type: 'suite' })
-  for (const c of tries) for (const a of c.alternatives) pousser({ from: c.slug, to: a, type: 'alternative' })
-  for (const c of tries) for (const s of c.cites) pousser({ from: c.slug, to: s, type: 'cite' })
-  return liens
+  return construireLiensCore(contenu.concepts)
 }
 
 export function compilerContenu(contenu: ContenuValide): { catalogue: Catalogue; graphe: Graphe } {

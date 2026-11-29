@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Link, Links, Meta, NavLink, Outlet, Scripts, ScrollRestoration, isRouteErrorResponse, useMatches } from 'react-router'
 import type { Route } from './+types/root'
 import { BoutonTheme, SCRIPT_THEME } from './composants/theme'
+import { demarrerProgression } from './lib/progression'
 import './styles.css'
 
 export const meta: Route.MetaFunction = () => [
@@ -75,6 +76,7 @@ function Logo() {
 }
 
 export default function App() {
+  useEffect(demarrerProgression, [])
   return <Outlet />
 }
 

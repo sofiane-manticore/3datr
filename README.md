@@ -12,7 +12,6 @@ apps/api        API Fastify, sert aussi apps/web/dist
 content/        concepts MDX, domaines, parcours
 packages/core   types et schémas Zod partagés
 packages/content  validation et compilation du contenu
-scripts/        scripts serveur (sync-content, embed…)
 ```
 
 ## Développement
@@ -27,7 +26,52 @@ pnpm test
 
 Le format des fiches concept est décrit dans [content/README.md](content/README.md).
 
-Variables d'environnement de l'API : `MONGO_URL`, `MONGO_DB` (défaut `3datr`), `PORT` (défaut 3000).
+Variables d'environnement de l'API : `MONGO_URL`, `MONGO_DB` (défaut `3datr`), `PORT` (défaut 3000),
+`EMBEDDINGS=off` pour couper les vecteurs, `MODELES_DIR` (dossier du modèle de vecteurs),
+`ADMIN_TOKEN` (lecture des retours). Les tests de l'API qui touchent la base demandent `MONGO_URL_TEST`
+(par exemple `docker run -d -p 27017:27017 mongo:8`, puis `MONGO_URL_TEST=mongodb://localhost:27017 pnpm test`) ;
+sans elle, ils sont ignorés.
+
+## API
+
+L'API (`apps/api`, Fastify) sert le site et les routes `/api`. Le catalogue compilé (`catalog.json`) reste la source
+de vérité : il est chargé en mémoire au démarrage, et MongoDB n'en garde qu'une copie indexée.
+
+| Route | Rôle |
+| --- | --- |
+| `GET /api/health` | Santé : MongoDB, catalogue, état de sync-content, nombre de vecteurs |
+| `GET /api/concepts/:slug/graph?depth=2&types=prerequis,suite` | Voisinage d'un concept (profondeur 1 à 3) |
+| `GET /api/path?to=&from=&connus=` | Avec `from` : plus court chemin de prérequis. Sans : tous les prérequis de `to` dans l'ordre, moins les `connus` |
+| `GET /api/concept-of-the-day` | Concept du jour, le même pour tous, change à minuit (Paris) |
+| `GET /api/concepts/:slug/similaires?n=6` | Concepts les plus proches par le sens (vecteurs) |
+| `GET/PUT/DELETE /api/progress` | Progression du visiteur : lire, fusionner (`{concepts:[{slug, vu, defi, favori}]}`), oublier |
+| `POST /api/events` | Journal : `recherche`, `clic-resultat`, `vue`, `defi` (un objet ou `{evenements:[…]}`) |
+| `POST /api/feedback` | « Cette page t'a aidé ? » (`utile`) et signalement d'erreur (`message`) |
+| `GET /api/feedback` | Liste des retours, avec `Authorization: Bearer $ADMIN_TOKEN` |
+
+Le visiteur est identifié par un cookie anonyme (`3datr_v`, httpOnly, 13 mois) posé à sa première écriture.
+Le site garde aussi la progression dans le navigateur et la fusionne avec le serveur à chaque chargement.
+Les routes qui écrivent sont limitées en débit par IP.
+
+| Collection | Contenu | Rempli par |
+| --- | --- | --- |
+| `concepts` | En-tête de chaque concept et son empreinte | sync-content |
+| `links` | Liens typés (prérequis, suite, alternative, cité) | sync-content |
+| `embeddings` | Vecteur de 384 dimensions par concept, modèle, empreinte du texte | sync-content |
+| `visitors` | Identifiant anonyme, création, dernière visite | API |
+| `progress` | Visiteur, concept, première vue, défi réussi, favori | API |
+| `events` | Type, requête, concept, rang, date (effacés après 180 jours, index TTL) | API |
+| `feedback` | Concept, utile, message, adresse de la page, date, traité | API |
+| `meta` | Empreinte du catalogue synchronisé | sync-content |
+
+**sync-content** tourne à chaque démarrage du serveur, en tâche de fond : il recopie le catalogue dans `concepts`
+et `links`, puis calcule les vecteurs des seuls concepts dont le texte a changé (titre, synonymes, résumé,
+description, questions, effets, nodes). Le modèle n'est chargé que s'il y a des vecteurs à calculer.
+À la main : `MONGO_URL=… pnpm --filter @3datr/api sync-content [--sans-vecteurs]`.
+
+**Vecteurs** : `Xenova/multilingual-e5-small` (quantifié, ~120 Mo) exécuté en local par Transformers.js, sans
+service externe ni clé API. Le Dockerfile le télécharge pendant le build et l'embarque dans l'image ; c'est aussi
+pourquoi l'image est en Debian et non en Alpine (onnxruntime n'existe pas pour musl).
 
 ## Carte des concepts
 

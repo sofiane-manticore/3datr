@@ -8,6 +8,14 @@ on:
 jobs:
   verifier:
     runs-on: ubuntu-latest
+    services:
+      # Base de test pour les tests de l'API (sync-content, progression, événements, retours).
+      mongo:
+        image: mongo:8
+        ports:
+          - 27017:27017
+    env:
+      MONGO_URL_TEST: mongodb://localhost:27017
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

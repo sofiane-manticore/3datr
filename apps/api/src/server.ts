@@ -1,21 +1,32 @@
-import Fastify from 'fastify'
 import fastifyStatic from '@fastify/static'
 import { existsSync, statSync } from 'node:fs'
 import { join, normalize, resolve, sep } from 'node:path'
-import { connectMongo, pingMongo, closeMongo } from './db.js'
+import { construireApp, type Contexte } from './app.js'
+import { chargerCatalogue, trouverCatalogue } from './catalogue.js'
+import { closeMongo, connectMongo } from './db.js'
+import { chargerVecteurs, synchroniserAuDemarrage } from './demarrage.js'
 
 const port = Number(process.env.PORT ?? 3000)
 const webDist = resolve(process.env.WEB_DIST ?? 'apps/web/dist/client')
 
-const app = Fastify({ logger: true })
+const ctx: Contexte = { index: null, db: null, vecteurs: { modele: null, parSlug: new Map() }, sync: { etat: 'attente' } }
+const erreursDemarrage: { err: unknown; msg: string }[] = []
 
+const cheminCatalogue = trouverCatalogue(webDist)
 try {
-  await connectMongo(process.env.MONGO_URL)
+  if (cheminCatalogue) ctx.index = chargerCatalogue(cheminCatalogue)
+  else erreursDemarrage.push({ err: null, msg: 'catalog.json introuvable : lancer pnpm contenu:compiler' })
 } catch (err) {
-  app.log.error({ err }, 'MongoDB connection failed, API starts without database')
+  erreursDemarrage.push({ err, msg: `catalog.json illisible (${cheminCatalogue})` })
+}
+try {
+  ctx.db = await connectMongo(process.env.MONGO_URL)
+} catch (err) {
+  erreursDemarrage.push({ err, msg: 'MongoDB connection failed, API starts without database' })
 }
 
-app.get('/api/health', async () => ({ status: 'ok', mongo: await pingMongo() }))
+const app = await construireApp(ctx, { logger: true })
+for (const e of erreursDemarrage) app.log.error({ err: e.err }, e.msg)
 
 if (existsSync(webDist)) {
   // Pages pré-rendues : /concepts/<slug> → concepts/<slug>/index.html.
@@ -61,3 +72,9 @@ process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
 
 await app.listen({ port, host: '0.0.0.0' })
+
+// Après l'écoute : les vecteurs déjà en base servent tout de suite, puis sync-content met à jour.
+if (ctx.db) {
+  await chargerVecteurs(ctx.db, ctx).catch((err) => app.log.warn({ err }, 'vecteurs non chargés'))
+  void synchroniserAuDemarrage(ctx, app.log)
+}
