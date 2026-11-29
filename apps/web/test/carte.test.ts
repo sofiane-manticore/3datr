@@ -72,3 +72,49 @@ describe('disposition en carte mentale', () => {
       }
   })
 })
+
+describe('carte locale et objectif', async () => {
+  const { carteLocale, etapesVers, relations } = await import('@3datr/core')
+  const { ordonnerColonnes } = await import('../src/concept/CarteLocale')
+  const { retenir } = await import('../src/carte/objectif')
+  // a → b → c → d → e, et a → c (raccourci), x alternative de c
+  const liens = [
+    { from: 'a', to: 'b', type: 'prerequis' as const },
+    { from: 'b', to: 'c', type: 'prerequis' as const },
+    { from: 'a', to: 'c', type: 'prerequis' as const },
+    { from: 'c', to: 'd', type: 'prerequis' as const },
+    { from: 'd', to: 'e', type: 'suite' as const },
+    { from: 'c', to: 'x', type: 'alternative' as const },
+  ]
+
+  it('place les prérequis par plus long chemin, pour que les flèches aillent vers la droite', () => {
+    const l = carteLocale(liens, 'c', 2)
+    expect(Object.fromEntries(l.colonnes)).toEqual({ a: -2, b: -1, c: 0, d: 1, e: 2 })
+    expect(l.alternatives).toEqual(['x'])
+    expect(l.liens).toHaveLength(5)
+  })
+
+  it('à un pas, ne garde que les voisins directs', () => {
+    const l = carteLocale(liens, 'c', 1)
+    expect(Object.fromEntries(l.colonnes)).toEqual({ a: -1, b: -1, c: 0, d: 1 })
+  })
+
+  it('ordonne les étapes vers un objectif, chaque prérequis avant ce qui en dépend', () => {
+    const e = etapesVers(relations(liens), 'e')
+    expect(e).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+
+  it('range chaque colonne près de ses voisins', () => {
+    const d = { colonnes: [['c', 0], ['p', -1], ['q', -1], ['r', -2], ['s', -2]] as [string, number][], alternatives: [], liens: [['p', 'c'], ['q', 'c'], ['s', 'p'], ['r', 'q']] as [string, string][] }
+    const a = { c: { domaine: 'z', titre: 'c' }, p: { domaine: 'z', titre: 'p' }, q: { domaine: 'z', titre: 'q' }, r: { domaine: 'z', titre: 'r' }, s: { domaine: 'z', titre: 's' } }
+    const cols = ordonnerColonnes(d, a)
+    expect(cols.map((c) => c.colonne)).toEqual([-2, -1, 0])
+    expect(cols[0]!.slugs).toEqual(['s', 'r'])
+  })
+
+  it('filtre par niveau et par concepts à découvrir', () => {
+    const ns = [n('a'), { ...n('b'), niveau: 'moyen' as const }, n('c')]
+    expect(retenir(ns, { niveaux: [], aDecouvrir: false }, null)).toBeNull()
+    expect([...retenir(ns, { niveaux: ['facile'], aDecouvrir: true }, new Set(['a']))!]).toEqual(['c'])
+  })
+})

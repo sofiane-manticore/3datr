@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Catalogue, ConceptCompile, Graphe } from '@3datr/core'
+import { type Catalogue, type ConceptCompile, type Graphe, carteLocale } from '@3datr/core'
 import type { Apercu, DonneesConcept } from './types'
 
 let cache: Catalogue | null = null
@@ -57,8 +57,14 @@ export function donneesConcept(slug: string, concept?: ConceptCompile): DonneesC
   const i = ordre.indexOf(c.slug)
   const precedent = i > 0 ? ordre[i - 1] : null
   const suivant = i >= 0 && i < ordre.length - 1 ? ordre[i + 1] : null
-  for (const s of [precedent, suivant]) {
-    const x = s && cat.concepts.find((y) => y.slug === s)
+  // Carte locale : le voisinage d'apprentissage à un et deux pas, calculé au build.
+  const liens = lireGraphe().liens
+  const locales = ([1, 2] as const).map((p) => {
+    const l = carteLocale(liens, c.slug, p)
+    return { colonnes: [...l.colonnes], alternatives: l.alternatives, liens: l.liens.map((x) => [x.from, x.to] as [string, string]) }
+  })
+  for (const s of [precedent, suivant, ...locales.flatMap((l) => [...l.colonnes.map(([x]) => x), ...l.alternatives])]) {
+    const x = s && s !== c.slug && cat.concepts.find((y) => y.slug === s)
     if (x) apercus[x.slug] = apercu(x, cat)
   }
 
@@ -72,5 +78,6 @@ export function donneesConcept(slug: string, concept?: ConceptCompile): DonneesC
       .map((p) => ({ slug: p.slug, titre: p.titre, position: p.concepts.indexOf(c.slug) + 1, total: p.concepts.length })),
     precedent,
     suivant,
+    carteLocale: { 1: locales[0]!, 2: locales[1]! },
   }
 }

@@ -47,6 +47,8 @@ export interface EtatDessin {
   disposition: DispositionCarte
   focus: Focus | null
   domaineSurvole: string | null
+  /** Concepts retenus par les filtres (niveau, à découvrir) ; null : pas de filtre. */
+  filtre: Set<string> | null
   vus: Set<string>
   t: number
   mouvementReduit: boolean
@@ -82,6 +84,7 @@ export function dessiner(ctx: CanvasRenderingContext2D, g: GrapheCarte, e: EtatD
 
   const couleur = new Map(g.domaines.map((d) => [d.slug, d.couleur]))
   const dansFocus = (s: string) => !focus || s === focus.slug || focus.chemin.has(s) || focus.suites.has(s)
+  const retenu = (s: string) => !e.filtre || e.filtre.has(s)
   const blocDe = (id: string) => (id.startsWith('#') ? D.titres.get(id.slice(1))! : D.cartes.get(id)!)
 
   // Arbre de chaque domaine : traits pointillés courts et discrets.
@@ -95,7 +98,8 @@ export function dessiner(ctx: CanvasRenderingContext2D, g: GrapheCarte, e: EtatD
     const db = bord(pb, pa.x, pa.y, 4)
     if (Math.max(da.x, db.x) < vue.x0 || Math.min(da.x, db.x) > vue.x1 || Math.max(da.y, db.y) < vue.y0 || Math.min(da.y, db.y) > vue.y1) continue
     const actif = !focus || (dansFocus(a.vers) && (a.de.startsWith('#') || dansFocus(a.de)))
-    ctx.strokeStyle = avecAlpha(P.doux, (focus ? (actif ? 0.45 : 0.12) : 0.5) * (e.domaineSurvole && e.domaineSurvole !== a.domaine ? 0.4 : 1))
+    const filtre = (a.de.startsWith('#') || retenu(a.de)) && retenu(a.vers) ? 1 : 0.3
+    ctx.strokeStyle = avecAlpha(P.doux, (focus ? (actif ? 0.45 : 0.12) : 0.5) * (e.domaineSurvole && e.domaineSurvole !== a.domaine ? 0.4 : 1) * filtre)
     ctx.beginPath()
     ctx.moveTo(da.x, da.y)
     ctx.lineTo(db.x, db.y)
@@ -150,7 +154,8 @@ export function dessiner(ctx: CanvasRenderingContext2D, g: GrapheCarte, e: EtatD
     const vu = e.vus.has(n.slug)
     const x = b.x - b.w / 2
     const y = b.y - b.h / 2
-    ctx.globalAlpha = dansFocus(n.slug) && (!e.domaineSurvole || e.domaineSurvole === n.domaine) ? 1 : 0.28
+    ctx.globalAlpha =
+      (dansFocus(n.slug) && (!e.domaineSurvole || e.domaineSurvole === n.domaine) ? 1 : 0.28) * (retenu(n.slug) || cible ? 1 : 0.18)
 
     ctx.beginPath()
     ctx.roundRect(x, y, b.w, b.h, 8)

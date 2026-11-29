@@ -2,12 +2,13 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useVus } from '../lib/progression'
 import { useConcept } from './contexte'
+import { CarteLocale } from './CarteLocale'
 import { PuceConcept } from './PuceConcept'
 
 /**
  * Section 8, générée : suites (déclarées et déduites des prérequis des autres),
  * alternatives dans un encadré « Voir aussi », rétroliens « Cité par » et parcours.
- * La carte locale du voisinage viendra avec la carte en constellation (étape 7).
+ * En tête, la carte locale du voisinage (prérequis à gauche, suites à droite).
  */
 export function PourAllerPlusLoin() {
   const { concept, apercus, parcours } = useConcept()
@@ -27,6 +28,7 @@ export function PourAllerPlusLoin() {
 
   return (
     <div className="space-y-6">
+      <CarteLocale />
       {rien && <p className="text-doux">Pas encore de lien vers d'autres concepts.</p>}
       {suites.length > 0 && (
         <Bloc titre="Et ensuite">

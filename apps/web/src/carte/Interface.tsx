@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import type { NoeudGraphe } from '@3datr/core'
+import { NIVEAUX, type NoeudGraphe } from '@3datr/core'
 import { LIBELLES_NIVEAUX } from '@3datr/core/sections'
+import { type Filtres, filtresActifs } from './objectif'
 import { Anneaux, PastilleDomaine } from '../concept/Pastilles'
 import type { Focus } from './dessin'
 import { useRecherche } from '../recherche/useRecherche'
@@ -22,6 +23,15 @@ interface Props {
   onZoom: (f: number) => void
   onRecentrer: () => void
   onFermer: () => void
+  filtres: Filtres
+  /** Concepts retenus par les filtres (null : tous). */
+  filtre: Set<string> | null
+  onFiltres: (f: Filtres) => void
+  objectif: string | null
+  /** Étapes vers l'objectif, prérequis d'abord, objectif en dernier. */
+  etapes: string[] | null
+  onObjectif: (slug: string | null) => void
+  onEtape: (slug: string) => void
 }
 
 const bouton =
@@ -34,10 +44,16 @@ export function Interface(p: Props) {
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col p-3 sm:p-4">
-      <div className="flex items-start gap-2">
-        <Recherche g={p.g} onChoix={p.onRecherche} />
-        <div className="pointer-events-auto ml-auto hidden rounded-lg border border-bord bg-surface/85 px-3 py-2 text-xs text-doux backdrop-blur sm:block">
-          <span className="font-semibold text-texte tabular-nums">{nbVus}</span> / {total} concepts vus
+      <div className="flex flex-col items-start gap-2 sm:flex-row">
+        <div className="flex w-full max-w-xs flex-col gap-2 sm:max-w-sm">
+          <Recherche g={p.g} onChoix={p.onRecherche} />
+          <BarreFiltres {...p} />
+        </div>
+        <div className="flex w-full flex-col items-stretch gap-2 sm:absolute sm:top-4 sm:right-4 sm:w-auto sm:items-end">
+          <div className="pointer-events-auto hidden rounded-lg border border-bord bg-surface/85 px-3 py-2 text-xs text-doux backdrop-blur sm:block">
+            <span className="font-semibold text-texte tabular-nums">{nbVus}</span> / {total} concepts vus
+          </div>
+          {p.objectif && p.etapes && <PanneauObjectif {...p} objectif={p.objectif} etapes={p.etapes} />}
         </div>
       </div>
 
@@ -78,7 +94,7 @@ function Recherche({ g, onChoix }: { g: GrapheCarte; onChoix: (slug: string) => 
     setQ('')
   }
   return (
-    <div className="pointer-events-auto relative w-full max-w-xs">
+    <div className="pointer-events-auto relative w-full">
       <label className="flex items-center gap-2 rounded-lg border border-bord bg-surface/85 px-3 backdrop-blur focus-within:border-accent">
         <svg viewBox="0 0 16 16" className="size-4 shrink-0 text-doux" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
           <circle cx="7" cy="7" r="4.5" />
@@ -189,7 +205,7 @@ function Legende({ g, onDomaine, onSurvolDomaine, domaineSurvole }: Props) {
   )
 }
 
-function Fiche({ g, noeud, focus, vus, selectionne, onFermer }: Props & { noeud: NoeudGraphe }) {
+function Fiche({ g, noeud, focus, vus, selectionne, onFermer, objectif, onObjectif }: Props & { noeud: NoeudGraphe }) {
   const d = g.domaines.find((x) => x.slug === noeud.domaine)
   const chemin = focus?.chemin.size ?? 0
   const cheminVus = focus && vus ? [...focus.chemin].filter((s) => vus.has(s)).length : 0
@@ -234,15 +250,136 @@ function Fiche({ g, noeud, focus, vus, selectionne, onFermer }: Props & { noeud:
         </div>
       </dl>
       {selectionne ? (
-        <Link
-          to={`/concepts/${noeud.slug}`}
-          prefetch="intent"
-          className="mt-3 flex items-center justify-center gap-1 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-fond hover:opacity-90"
-        >
-          Ouvrir le concept →
-        </Link>
+        <div className="mt-3 flex gap-2">
+          <Link
+            to={`/concepts/${noeud.slug}`}
+            prefetch="intent"
+            className="flex flex-1 items-center justify-center gap-1 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-fond hover:opacity-90"
+          >
+            Ouvrir le concept →
+          </Link>
+          {chemin > 0 && (
+            <button
+              type="button"
+              onClick={() => onObjectif(objectif === noeud.slug ? null : noeud.slug)}
+              aria-pressed={objectif === noeud.slug}
+              title={objectif === noeud.slug ? 'Ne plus viser ce concept' : 'En faire mon objectif : la carte garde son chemin allumé'}
+              className={`grid size-9 shrink-0 place-items-center rounded-lg border ${objectif === noeud.slug ? 'border-accent bg-accent/15 text-accent' : 'border-bord text-doux hover:text-texte'}`}
+            >
+              <IconeCible />
+              <span className="sr-only">{objectif === noeud.slug ? 'Ne plus viser ce concept' : 'En faire mon objectif'}</span>
+            </button>
+          )}
+        </div>
       ) : (
         <p className="mt-3 text-xs text-doux">Clique pour ouvrir le concept.</p>
+      )}
+    </div>
+  )
+}
+
+function IconeCible({ className = 'size-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" className={className} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <circle cx="8" cy="8" r="6" />
+      <circle cx="8" cy="8" r="3" />
+      <circle cx="8" cy="8" r="0.6" fill="currentColor" />
+    </svg>
+  )
+}
+
+const puce = (actif: boolean) =>
+  `rounded-full border px-2.5 py-1 text-xs backdrop-blur transition ${
+    actif ? 'border-accent bg-accent/15 font-semibold text-texte' : 'border-bord bg-surface/85 text-doux hover:text-texte'
+  }`
+
+/** Filtres de niveau et « à découvrir » : les concepts écartés s'estompent sans disparaître, la carte garde sa forme. */
+function BarreFiltres({ filtres, filtre, onFiltres, g }: Props) {
+  const basculer = (n: (typeof NIVEAUX)[number]) =>
+    onFiltres({ ...filtres, niveaux: filtres.niveaux.includes(n) ? filtres.niveaux.filter((x) => x !== n) : [...filtres.niveaux, n] })
+  return (
+    <div className="pointer-events-auto flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrer la carte">
+      {NIVEAUX.map((n) => (
+        <button key={n} type="button" aria-pressed={filtres.niveaux.includes(n)} onClick={() => basculer(n)} className={`${puce(filtres.niveaux.includes(n))} inline-flex items-center gap-1.5`}>
+          <Anneaux niveau={n} />
+          {LIBELLES_NIVEAUX[n]}
+        </button>
+      ))}
+      <button type="button" aria-pressed={filtres.aDecouvrir} onClick={() => onFiltres({ ...filtres, aDecouvrir: !filtres.aDecouvrir })} className={puce(filtres.aDecouvrir)}>
+        À découvrir
+      </button>
+      {filtresActifs(filtres) && filtre && (
+        <span className="px-1 text-xs text-doux" aria-live="polite">
+          {filtre.size} / {g.noeuds.length}
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** Mon objectif : la liste ordonnée des étapes, la prochaine mise en avant. */
+function PanneauObjectif({ g, objectif, etapes, vus, onObjectif, onEtape }: Props & { objectif: string; etapes: string[] }) {
+  const [ouvert, setOuvert] = useState(false)
+  const cible = g.parSlug.get(objectif)
+  if (!cible) return null
+  const faits = etapes.filter((s) => vus?.has(s)).length
+  const prochaine = etapes.find((s) => !vus?.has(s))
+  const p = g.parSlug.get(prochaine ?? '')
+  return (
+    <div className="pointer-events-auto w-full rounded-xl border border-accent/50 bg-surface/90 p-3 text-sm shadow-xl backdrop-blur sm:w-72">
+      <div className="flex items-start gap-2">
+        <span className="mt-0.5 text-accent">
+          <IconeCible />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-doux">Mon objectif</p>
+          <p className="font-semibold leading-snug">{cible.titre}</p>
+        </div>
+        <button type="button" onClick={() => onObjectif(null)} className="-mt-1 -mr-1 rounded p-1 text-doux hover:bg-surface-2 hover:text-texte" aria-label="Abandonner l'objectif">
+          <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+        </button>
+      </div>
+      <div className="mt-2.5 flex items-center gap-2 text-xs text-doux">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" role="progressbar" aria-valuemin={0} aria-valuemax={etapes.length} aria-valuenow={faits} aria-label="Étapes vues">
+          <div className="h-full rounded-full bg-accent transition-[width]" style={{ width: `${(faits / etapes.length) * 100}%` }} />
+        </div>
+        <span className="tabular-nums">
+          {faits} / {etapes.length}
+        </span>
+      </div>
+      {p ? (
+        <button type="button" onClick={() => onEtape(p.slug)} className="mt-2.5 flex w-full items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-2 text-left hover:bg-bord/60">
+          <span className="text-xs text-doux">Prochaine étape</span>
+          <span className="min-w-0 flex-1 truncate font-medium">{p.titre}</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      ) : (
+        <p className="mt-2.5 rounded-lg bg-surface-2 px-2.5 py-2 text-xs">Objectif atteint : toutes les étapes sont vues.</p>
+      )}
+      <button type="button" onClick={() => setOuvert((o) => !o)} aria-expanded={ouvert} className="mt-2 text-xs text-doux hover:text-texte">
+        {ouvert ? 'Masquer' : 'Voir'} les {etapes.length} étapes {ouvert ? '▾' : '▸'}
+      </button>
+      {ouvert && (
+        <ol className="mt-1.5 max-h-[30vh] space-y-0.5 overflow-y-auto">
+          {etapes.map((s, i) => {
+            const n = g.parSlug.get(s)
+            if (!n) return null
+            const vu = vus?.has(s)
+            return (
+              <li key={s}>
+                <button
+                  type="button"
+                  onClick={() => onEtape(s)}
+                  className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs hover:bg-surface-2 ${s === prochaine ? 'bg-accent/10 font-semibold' : ''}`}
+                >
+                  <span className="w-5 shrink-0 text-right text-doux tabular-nums">{i + 1}.</span>
+                  <span className={`min-w-0 flex-1 truncate ${vu ? 'text-doux line-through decoration-doux/50' : ''}`}>{n.titre}</span>
+                  {vu && <span className="text-[var(--v-vert)]">✓</span>}
+                </button>
+              </li>
+            )
+          })}
+        </ol>
       )}
     </div>
   )

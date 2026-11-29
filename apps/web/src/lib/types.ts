@@ -22,6 +22,15 @@ export interface DonneesConcept {
   /** Concepts voisins dans l'ordre du chapitre. */
   precedent: string | null
   suivant: string | null
+  /** Voisinage d'apprentissage à un et deux pas (colonne négative : avant, positive : après). */
+  carteLocale?: Record<1 | 2, DonneesCarteLocale>
   /** Page d'exemple du gabarit : pas une vraie fiche. */
   exemple?: boolean
+}
+
+export interface DonneesCarteLocale {
+  colonnes: [slug: string, colonne: number][]
+  alternatives: string[]
+  /** Liens de prérequis entre concepts affichés : [avant, après]. */
+  liens: [string, string][]
 }

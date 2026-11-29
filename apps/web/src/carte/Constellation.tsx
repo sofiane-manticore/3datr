@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import type { Graphe, NoeudGraphe } from '@3datr/core'
+import { type Graphe, type NoeudGraphe, etapesVers, relations } from '@3datr/core'
 import { useVus } from '../lib/progression'
+import { type Filtres, FILTRES_VIDES, retenir, useObjectif } from './objectif'
 import { type Camera, cadrer, interpoler, versCarte, zoomerAutour } from './camera'
 import { type EtatDessin, type Focus, dessiner, lirePalette, sousLePoint } from './dessin'
 import { type DispositionCarte, disposerCarte } from './disposition'
@@ -43,11 +44,19 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
   const [zoom, setZoom] = useState(1)
   const [pret, setPret] = useState(false)
 
+  const [filtres, setFiltres] = useState<Filtres>(FILTRES_VIDES)
+  const [objectif, setObjectif] = useObjectif()
+  const rel = useMemo(() => relations(g.liens), [g])
+  const etapes = useMemo(() => (objectif && g.parSlug.has(objectif) ? etapesVers(rel, objectif) : null), [rel, objectif, g])
+  const filtre = useMemo(() => retenir(g.noeuds, filtres, vus), [g, filtres, vus])
+
   const vise = survol ?? selection
-  const focus = useMemo<Focus | null>(
-    () => (vise ? { slug: vise, chemin: ancetres(g, vise), suites: new Set(g.suites.get(vise) ?? []) } : null),
-    [g, vise],
-  )
+  const focus = useMemo<Focus | null>(() => {
+    if (vise) return { slug: vise, chemin: ancetres(g, vise), suites: new Set(g.suites.get(vise) ?? []) }
+    // Sans rien de visé, la carte garde allumé le chemin vers l'objectif.
+    if (etapes && objectif) return { slug: objectif, chemin: new Set(etapes.filter((s) => s !== objectif)), suites: new Set() }
+    return null
+  }, [g, vise, etapes, objectif])
 
   // Tout ce que la boucle de dessin lit, sans repasser par React à chaque image.
   const etat = useRef<EtatDessin | null>(null)
@@ -82,6 +91,7 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
       disposition,
       focus: null,
       domaineSurvole: null,
+      filtre: null,
       vus: new Set(),
       t: 0,
       mouvementReduit,
@@ -159,8 +169,9 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
     etat.current.focus = focus
     etat.current.domaineSurvole = domaineSurvole
     etat.current.vus = vus ?? new Set()
+    etat.current.filtre = filtre
     demanderDessin.current()
-  }, [focus, domaineSurvole, vus])
+  }, [focus, domaineSurvole, vus, filtre, pret])
 
   const voler = useCallback((vers: Camera, duree = 700) => {
     const e = etat.current
@@ -183,6 +194,22 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
     },
     [g, voler],
   )
+
+  // Adresse partageable : /?concept=<slug> ouvre la carte sur ce concept.
+  const lu = useRef(false)
+  useEffect(() => {
+    if (!pret || lu.current) return
+    lu.current = true
+    const s = new URLSearchParams(window.location.search).get('concept')
+    if (s && g.parSlug.has(s)) allerVers(s)
+  }, [pret, g, allerVers])
+  useEffect(() => {
+    if (!lu.current) return
+    const u = new URL(window.location.href)
+    if (selection) u.searchParams.set('concept', selection)
+    else u.searchParams.delete('concept')
+    if (u.href !== window.location.href) window.history.replaceState(window.history.state, '', u)
+  }, [selection])
 
   const allerAuDomaine = useCallback(
     (slug: string) => {
@@ -376,11 +403,21 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
 
   return (
     <div ref={conteneur} className="relative h-full w-full overflow-hidden select-none" style={{ touchAction: 'none' }}>
+      <a
+        href="/concepts"
+        className="sr-only z-20 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-fond focus:not-sr-only focus:absolute focus:top-3 focus:left-1/2 focus:-translate-x-1/2"
+      >
+        Passer à la liste des concepts, plus simple au clavier
+      </a>
+      <p id="carte-aide-clavier" className="sr-only">
+        Flèches pour se déplacer, plus et moins pour zoomer, zéro pour tout voir, Échap pour fermer la fiche.
+      </p>
       <canvas
         ref={canvas}
         tabIndex={0}
         role="img"
         aria-label={`Carte des ${g.noeuds.length} concepts, regroupés en ${g.domaines.length} domaines. Utilise la recherche ou la liste pour naviguer au clavier.`}
+        aria-describedby="carte-aide-clavier"
         className={`absolute inset-0 cursor-grab outline-none transition-opacity duration-700 ${pret ? 'opacity-100' : 'opacity-0'}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -404,6 +441,13 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
         onZoom={zoomer}
         onRecentrer={recentrer}
         onFermer={() => setSelection(null)}
+        filtres={filtres}
+        filtre={filtre}
+        onFiltres={setFiltres}
+        objectif={objectif}
+        etapes={etapes}
+        onObjectif={setObjectif}
+        onEtape={allerVers}
       />
     </div>
   )
