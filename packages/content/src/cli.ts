@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { construireIndexRecherche } from '@3datr/core/recherche'
 import { chargerContenu } from './charger.js'
 import { compilerContenu } from './compiler.js'
 import { registreModulesDossier, validerContenu, type Probleme } from './valider.js'
@@ -58,8 +59,10 @@ if (commande === 'compiler') {
   mkdirSync(values.sortie!, { recursive: true })
   writeFileSync(join(values.sortie!, 'catalog.json'), JSON.stringify(catalogue))
   writeFileSync(join(values.sortie!, 'graph.json'), JSON.stringify(graphe))
+  // Index de recherche floue précalculé : le navigateur le charge tel quel, sans rien recalculer.
+  writeFileSync(join(values.sortie!, 'search-index.json'), JSON.stringify(construireIndexRecherche(catalogue)))
   const rel = relative(process.cwd(), values.sortie!) || '.'
-  console.log(`catalog.json et graph.json écrits dans ${rel} (${graphe.liens.length} liens, empreinte ${catalogue.hash}).`)
+  console.log(`catalog.json, graph.json et search-index.json écrits dans ${rel} (${graphe.liens.length} liens, empreinte ${catalogue.hash}).`)
 } else {
   console.log('Contenu valide.')
 }

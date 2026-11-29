@@ -1,0 +1,108 @@
+# Jeu de requêtes test de la recherche (étape 6 du plan).
+# Pour chaque requête, au moins un des concepts attendus doit sortir dans les 3 premiers résultats.
+# sens: true = requête sans mot en commun avec la fiche : seule la recherche par le sens peut la trouver,
+# elle n'est vérifiée qu'en mode hybride (modèle de vecteurs chargé).
+# Ajouter ici toute recherche réelle mal servie (voir report-search-gaps), puis enrichir la fiche.
+
+# Les huit requêtes floues du catalogue
+- q: neige que sur le dessus des rochers
+  attendus: [produit-scalaire, masques, normales-faces-sommets]
+- q: mon objet tremble quand il est loin
+  attendus: [precision-flottants]
+- q: faire suivre une courbe à des objets
+  attendus: [parametre-longueur-courbe, repere-courbe, aligner-sur-vecteur]
+- q: texture étirée sur les côtés
+  attendus: [triplanar, uv-mapping]
+- q: bord brillant autour du personnage
+  attendus: [fresnel]
+- q: rendre plus organique
+  attendus: [domain-warping, fbm-octaves]
+  sens: true
+- q: transition douce entre deux matériaux
+  attendus: [lerp, step-smoothstep, masques]
+- q: mes couleurs sont délavées
+  attendus: [espaces-colorimetriques, gamma]
+
+# Noms exacts, anglais et noms de nodes
+- q: dot product
+  attendus: [produit-scalaire]
+- q: cross product
+  attendus: [produit-vectoriel]
+- q: map range
+  attendus: [map-range]
+- q: color ramp
+  attendus: [float-curve-color-ramp]
+- q: capture attribute
+  attendus: [capture-attribute]
+- q: instance on points
+  attendus: [instances]
+- q: world position offset
+  attendus: [deformation-vertex]
+- q: gimbal lock
+  attendus: [angles-euler-gimbal, quaternions]
+- q: worley
+  attendus: [voronoi-worley]
+- q: subsurface scattering
+  attendus: [subsurface]
+
+# Fautes de frappe et débuts de mots
+- q: smothstep
+  attendus: [step-smoothstep]
+- q: fresnell
+  attendus: [fresnel]
+- q: quaternon
+  attendus: [quaternions]
+- q: normaliz
+  attendus: [normalisation]
+- q: triplan
+  attendus: [triplanar]
+- q: interpolation lineaire
+  attendus: [lerp]
+- q: eclairage diffus
+  attendus: [lambert]
+
+# Demandes d'artistes
+- q: éparpiller des cailloux sur le sol
+  attendus: [distribution-points, instances]
+- q: faire de l'écume là où l'eau touche la plage
+  attendus: [profondeur-depth-fade, distance-fields-unreal]
+- q: herbe qui bouge avec le vent
+  attendus: [deformation-vertex, rotation-axe-angle]
+- q: rendu façon dessin animé
+  attendus: [toon-shading, contours]
+- q: effet pixel art
+  attendus: [arrondis-quantification]
+- q: faire un tuyau le long d'une courbe
+  attendus: [balayage-profil]
+- q: les arbres se ressemblent tous
+  attendus: [variation-instances]
+- q: ma normal map a le relief inversé
+  attendus: [normal-maps]
+- q: user les arêtes d'un objet
+  attendus: [courbure]
+- q: faire tourner une animation en boucle sans saut
+  attendus: [bruit-tuilable, modulo-fract, fcurves-cles]
+- q: objet qui oscille de haut en bas
+  attendus: [sinus-cosinus, amplitude-frequence-phase]
+- q: mon jeu rame à cause des particules transparentes
+  attendus: [cout-shader]
+- q: faire pousser des racines
+  attendus: [croissance-diffusion, l-systems]
+- q: nuée d'oiseaux
+  attendus: [boids]
+- q: deux surfaces qui clignotent l'une sur l'autre
+  attendus: [precision-flottants]
+
+# Par le sens seulement (aucun mot en commun avec la fiche)
+- q: aspect métal poli comme un miroir
+  attendus: [pbr-metal-roughness, brdf-microfacettes]
+  sens: true
+- q: lueur autour de la silhouette quand on la voit de profil
+  attendus: [fresnel]
+  sens: true
+- q: zébrures sur un pelage
+  attendus: [reaction-diffusion]
+  sens: true
+- q: couper une pomme en deux avec un autre objet
+  attendus: [booleens-csg, booleens-sdf]
+  sens: true
