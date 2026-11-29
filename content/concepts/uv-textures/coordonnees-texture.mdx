@@ -1,25 +1,144 @@
 ---
 slug: coordonnees-texture
 titre: "Generated, Object, UV, World, Screen"
-statut: brouillon
+statut: publie
 domaine: uv-textures
 chapitre: coordonnees-uv
 ordre: 2
 niveau: facile
-logiciels: [blender-shader, unreal-material]
-nodes: [Texture Coordinate, Mapping, WorldPosition, ScreenPosition]
+logiciels: [blender-shader, unreal-material, gn, code]
+nodes: [Texture Coordinate, Mapping, Geometry > Position, WorldPosition, ScreenPosition, TexCoord, ObjectPositionWS]
+usages: [materiaux, terrain, stylise, vfx]
+nature: fondamental
 resume: "Generated, Object, UV, World ou Screen : la source de coordonnées décide comment une texture se pose sur l'objet."
+description: >
+  Une texture procédurale ou une image a besoin d'une adresse pour chaque point de la surface : quelle
+  case du damier, quel endroit du bruit. Cette adresse, ce sont les coordonnées de texture, et le node
+  Texture Coordinate de Blender en propose plusieurs. UV lit le dépliage fait à la main : c'est la seule
+  source qui suit exactement la surface, coutures comprises, et la seule qui marche pour peindre un objet.
+  Generated ramène la boîte englobante de l'objet entre 0 et 1, sans dépliage : pratique pour un bruit
+  rapide, mais la texture s'étire si l'objet n'est pas cubique. Object donne la position en mètres par
+  rapport à l'origine de l'objet : la texture suit l'objet quand il bouge et garde ses proportions. World
+  (Position dans le node Geometry) donne la position dans la scène : l'objet glisse dans une texture
+  immobile, ce qui raccorde parfaitement deux objets voisins, un terrain et ses rochers ou des murs
+  modulaires, mais fait « nager » la texture sur un objet animé. Screen (Window) prend les pixels de
+  l'image : la texture reste collée à l'écran, comme une trame de bande dessinée. Dans Unreal, ces sources
+  s'appellent TexCoord, WorldPosition, ObjectPositionWS et ScreenPosition. Le module branche la même texture
+  sur chaque source, sur un cube, une sphère ou un tore, et laisse déplacer l'objet dans le monde.
 questions:
   - texture qui ne dépend pas des UV
   - projeter une texture selon la position monde
   - texture qui reste collée à l'écran
   - différence entre generated et object
   - bruit sans UV
-synonymes: [texture coordinates, generated, object, world position, screen position, coordonnées]
-effets: [projections, textures monde]
+  - ma texture glisse quand je bouge l'objet
+  - texture étirée sur un objet allongé
+  - raccorder la texture de deux objets voisins
+  - à quoi sert le node texture coordinate
+synonymes: [texture coordinates, texture coordinate, generated, object, world position, screen position, window, coordonnées, TexCoord, espace de texture]
+effets: [projections, textures monde, raccords entre objets, trame écran, bruit sans dépliage]
 prerequis: [uv-mapping, espaces-coordonnees]
-suites: []
+suites: [triplanar, tiling-offset-rotation]
 alternatives: []
-module: null
-idee_module: "Même texture branchée sur chaque type de coordonnées, objet qu'on déplace"
+module: CoordonneesTexturePlayground
+temps: 8
 ---
+
+## Intuition
+
+Une texture est une carte, et chaque point de ta surface a besoin d'une adresse pour savoir où regarder dans cette carte. Le node Texture Coordinate, c'est le choix du système d'adresses : l'adresse postale de l'objet lui-même (Object), une adresse GPS dans la scène (World), la place qu'occupe le point sur la photo finale (Screen), ou l'étiquette que tu as collée à la main en dépliant le maillage (UV).
+
+Changer de source ne change pas la texture : ça change **où** elle tombe. D'où la question à se poser à chaque fois : quand l'objet bouge, se déforme ou que la caméra tourne, est-ce que la texture doit suivre ?
+
+## La formule
+
+Toutes ces sources sont des positions, prises dans des repères différents. Pour un point $\col{bleu}{p}$ de la surface :
+
+$$
+\text{Object} = M_{\text{objet}}^{-1}\,\col{bleu}{p}_{\text{monde}}
+\qquad
+\text{Generated} = \frac{\text{Object} - \text{min}_{\text{boîte}}}{\text{max}_{\text{boîte}} - \text{min}_{\text{boîte}}}
+\qquad
+\text{World} = \col{bleu}{p}_{\text{monde}}
+$$
+
+Generated n'est donc qu'un [[inverse-lerp]] de la position objet entre les bords de la boîte englobante, et Object qu'un changement de repère (voir [[espaces-coordonnees]]). Le node **Mapping** qui suit en général applique ensuite une échelle $\col{orange}{s}$, une rotation et un décalage : $\text{coord} = \col{orange}{s} \cdot \text{source} + \text{offset}$.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="Texture Coordinate">
+
+Ajoute **Texture Coordinate** (Shift A › Input) et branche la sortie voulue dans le **Vector** d'une texture, souvent à travers un **Mapping** pour régler l'échelle. Sans rien de branché, une texture procédurale utilise *Generated* et une Image Texture utilise *UV*.
+
+<NodeTree
+  nodes={[
+    { id: 't', titre: 'Texture Coordinate', categorie: 'entree', col: 0, sorties: ['Generated:vecteur', 'Normal:vecteur', 'UV:vecteur', 'Object:vecteur', 'Camera:vecteur', 'Window:vecteur', 'Reflection:vecteur'] },
+    { id: 'm', titre: 'Mapping', categorie: 'vecteur', col: 1, entrees: ['Vector:vecteur', 'Location:vecteur', 'Rotation:vecteur', 'Scale:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'c', titre: 'Checker Texture', categorie: 'texture', col: 2, entrees: ['Vector:vecteur', 'Scale'], sorties: ['Color:couleur', 'Fac'] },
+  ]}
+  liens={['t.Object > m.Vector', 'm.Vector > c.Vector']}
+  legende="Object puis Mapping : un damier qui suit l'objet, en mètres, sans dépendre des UV."
+/>
+
+La position monde ne se trouve pas dans Texture Coordinate mais dans **Geometry › Position**. Window est la sortie écran ; Camera donne la position vue depuis la caméra.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="TexCoord, WorldPosition">
+
+- **TexCoord** : les UV, avec un index de canal (Coordinate Index) et un tiling intégré.
+- **Absolute World Position** (node *WorldPosition*) : la position monde. Divise-la par une taille en centimètres avant de l'envoyer dans une texture, sinon une case fait un centimètre.
+- **ObjectPositionWS** donne l'origine de l'objet en monde : `WorldPosition − ObjectPositionWS` donne une position objet (sans la rotation).
+- **ScreenPosition** : les coordonnées écran, entre 0 et 1 dans sa sortie *ViewportUV*.
+
+Pour un matériau monde sur un sol, la paire classique est `WorldPosition` › `ComponentMask (R G)` › `Divide` par la taille de la texture.
+
+</Logiciel>
+<Logiciel id="gn" node="Position">
+
+En Geometry Nodes, il n'y a pas de Texture Coordinate : le node **Position** donne la position des points dans l'espace de l'objet, c'est l'équivalent de *Object*. Branché dans le Vector d'un Noise Texture, il déplace ou colore les points selon un bruit qui suit l'objet.
+
+Les UV sont un attribut comme un autre (`UVMap`), qu'on lit avec **Named Attribute** ; *Generated* se refait à la main avec **Bounding Box** et un Map Range vectoriel.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+// Fragment shader : les cinq sources, à partir de ce que fournit le vertex shader.
+vec2 coordUV       = vUv;
+vec3 coordObject   = vPositionObjet;
+vec3 coordGenerated = (vPositionObjet - boiteMin) / (boiteMax - boiteMin);
+vec3 coordWorld    = vPositionMonde;
+vec2 coordScreen   = gl_FragCoord.xy / resolution;
+
+float damier = mod(floor(coordWorld.x * 4.0) + floor(coordWorld.y * 4.0) + floor(coordWorld.z * 4.0), 2.0);
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Bruit rapide sans déplier
+
+Pour un rocher ou un accessoire de fond, branche **Object** (ou laisse Generated) dans un Noise Texture : pas de couture, pas de dépliage. Object est préférable dès que l'objet n'est pas un cube, car il garde des proportions réelles ; Generated étire le bruit sur l'axe le plus long. Pour une texture image sans UV, c'est le [[triplanar]] qui prend le relais.
+
+### Raccord parfait entre modules
+
+Des murs modulaires, un terrain et ses rochers enterrés : en coordonnées **World**, la mousse ou la saleté continue d'un objet à l'autre sans couture, puisque tous lisent la même texture immobile. C'est aussi ce qui permet de faire défiler un bruit sur une surface fixe en animant seulement le Mapping, voir [[panner-flowmap]].
+
+### Trame écran
+
+En **Window** (Blender) ou **ScreenPosition** (Unreal), un motif de points ou de hachures reste collé à l'image quand la caméra tourne : c'est l'effet de trame d'impression, utilisé en rendu stylisé avec un [[toon-shading]].
+
+## Pièges courants
+
+- **La texture nage sur l'objet animé** : elle est en World. Passe en Object, ou en UV si l'objet se déforme (un personnage).
+- **Bruit étiré** : Generated sur un objet allongé. Passe en Object, ou corrige l'échelle dans le Mapping.
+- **Rien ne s'affiche avec UV** : l'objet n'a pas de carte UV, ou la texture lit une autre carte que celle dépliée. Vérifie la liste UV Maps de l'objet.
+- **La texture change quand j'applique l'échelle** : Object et Generated dépendent des dimensions de l'objet. Applique l'échelle (Ctrl A) avant de régler la texture, sinon tout bouge après coup.
+- **Unités dans Unreal** : WorldPosition est en centimètres. Sans division, un bruit d'échelle 1 fait des taches d'un centimètre, invisibles de loin et coûteuses en aliasing.
+
+## Mini-défi
+
+Dans le module, trouve la seule source pour laquelle la texture **glisse** sur l'objet quand tu changes sa position dans le monde, et pousse cette position au-delà de 1 m. Tourne ensuite la vue à la souris : quelle source garde le damier immobile par rapport à l'écran ?

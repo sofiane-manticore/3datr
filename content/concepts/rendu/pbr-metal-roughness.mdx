@@ -1,25 +1,141 @@
 ---
 slug: pbr-metal-roughness
 titre: "PBR : base color, metallic, roughness"
-statut: brouillon
+statut: publie
 domaine: rendu
 chapitre: materiaux-pbr
 ordre: 1
 niveau: moyen
-logiciels: [blender-shader, unreal-material]
-nodes: [Principled BSDF, Material > Base Color, Metallic, Roughness]
+logiciels: [blender-shader, unreal-material, code]
+nodes: [Principled BSDF, Material > Base Color, Metallic, Roughness, Specular, Specular IOR Level]
+usages: [materiaux, hard-surface, stylise]
+nature: fondamental
 resume: "Le workflow PBR décrit un matériau par sa couleur de base, son caractère métallique et sa rugosité."
+description: >
+  Le rendu physique, ou PBR, décrit un matériau avec quelques réglages qui correspondent à des propriétés
+  réelles, pour qu'il paraisse juste sous n'importe quel éclairage. Dans le workflow metal roughness, celui
+  du Principled BSDF de Blender, des matériaux d'Unreal et de presque tous les moteurs, trois entrées font
+  l'essentiel. La base color est la couleur propre de la surface, sans ombre ni reflet peints dedans.
+  Metallic dit si la surface est un métal ou non, et c'est presque toujours 0 ou 1 : un non-métal, ou
+  diélectrique, comme le plastique, le bois, la peinture ou la peau, diffuse sa base color et ne reflète
+  qu'environ 4 % de la lumière, en blanc, davantage sur les bords à cause de l'effet Fresnel ; un métal ne
+  diffuse rien et reflète beaucoup, teinté par sa base color, ce qui donne l'or, le cuivre ou le chrome.
+  Roughness dit à quel point la surface est rugueuse à l'échelle microscopique : à 0, un miroir au reflet
+  net ; vers 0,5, un reflet flou et étalé ; à 1, un reflet si diffus qu'il disparaît. La plupart des
+  textures réalistes jouent surtout sur la roughness : traces de doigts, usure, eau. Comme le métal n'a
+  que du reflet, il a besoin d'un environnement à refléter, faute de quoi il paraît noir. Le module
+  affiche une sphère réglable et une grille de vingt-cinq sphères qui croise metallic et roughness.
 questions:
   - faire un matériau métal réaliste
   - à quoi sert la roughness
   - différence entre metallic et specular
   - régler un matériau PBR
   - pourquoi mon métal est noir
-synonymes: [PBR, metallic, roughness, base color, albedo, metal roughness, physically based rendering]
-effets: [métal, plastique, matériaux réalistes]
+  - metallic à 0,5 c'est quoi
+  - quelle couleur pour un métal
+  - matériau plastique réaliste
+  - principled bsdf expliqué
+synonymes: [PBR, metallic, roughness, base color, albedo, metal roughness, physically based rendering, principled, glossiness, rendu physique, diélectrique]
+effets: [métal, plastique, matériaux réalistes, chrome, or, caoutchouc]
 prerequis: [lambert, fresnel]
-suites: []
+suites: [brdf-microfacettes, conservation-energie]
 alternatives: []
-module: null
-idee_module: "Grille de sphères metallic × roughness et matériaux réels en préréglages"
+module: PbrPlayground
+temps: 12
 ---
+
+## Intuition
+
+Pose une bille de plastique rouge et une bille de cuivre au soleil. Le plastique est rouge partout, et un petit reflet blanc du soleil flotte à sa surface : sa couleur vient de la lumière qui entre et ressort (le diffus), son reflet est blanc et faible. Le cuivre, lui, n'a aucune couleur « en dessous » : tout ce que tu vois est du reflet, et ce reflet est teinté cuivre.
+
+Maintenant ponce les deux billes. Leurs reflets ne changent pas de couleur, ils s'étalent et se brouillent : c'est la **roughness**. Base color, metallic, roughness : ces trois curseurs suffisent à décrire la plupart des objets autour de toi.
+
+## La formule
+
+Le reflet à incidence normale, $F_0$, vaut environ 4 % pour un diélectrique et prend la base color pour un métal :
+
+$$
+F_0 = \operatorname{lerp}(0{,}04,\ \text{base},\ \col{orange}{m})
+\qquad
+\text{diffus} = (1 - \col{orange}{m})\ \text{base}
+$$
+
+Le [[fresnel]] fait monter ce reflet vers 100 % sur les bords : $F = F_0 + (1 - F_0)(1 - \cos\theta)^5$. La rugosité $\col{bleu}{r}$ règle la forme du reflet par une distribution de microfacettes (GGX), avec $\alpha = \col{bleu}{r}^2$ et $H$ le vecteur à mi-chemin entre la lumière et la vue :
+
+$$
+D = \frac{\alpha^2}{\pi\left((\vec N \cdot \vec H)^2(\alpha^2 - 1) + 1\right)^2}
+$$
+
+Plus $\col{bleu}{r}$ est petit, plus $D$ est un pic étroit et intense : un petit reflet net. Plus il est grand, plus le pic s'étale et s'aplatit. Le détail de ce modèle est dans [[brdf-microfacettes]] ; le diffus restant suit [[lambert]].
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="Principled BSDF">
+
+Le **Principled BSDF** expose **Base Color**, **Metallic** et **Roughness** en tête. **Specular › IOR Level** à 0,5 correspond aux 4 % standard ; laisse-le là sauf matériau particulier. Les textures de roughness et de metallic se lisent en *Non-Color*.
+
+<NodeTree
+  nodes={[
+    { id: 'c', titre: 'Image (Base Color, sRGB)', categorie: 'texture', col: 0, entrees: ['Vector:vecteur'], sorties: ['Color:couleur'] },
+    { id: 'm', titre: 'Image (Metallic, Non-Color)', categorie: 'texture', col: 0, entrees: ['Vector:vecteur'], sorties: ['Color:couleur'] },
+    { id: 'r', titre: 'Image (Roughness, Non-Color)', categorie: 'texture', col: 0, entrees: ['Vector:vecteur'], sorties: ['Color:couleur'] },
+    { id: 'p', titre: 'Principled BSDF', categorie: 'shader', col: 1, entrees: ['Base Color:couleur', 'Metallic', 'Roughness', 'Normal:vecteur'], sorties: ['BSDF:shader'] },
+    { id: 'o', titre: 'Material Output', categorie: 'sortie', col: 2, entrees: ['Surface:shader'], sorties: [] },
+  ]}
+  liens={['c.Color > p.Base Color', 'm.Color > p.Metallic', 'r.Color > p.Roughness', 'p.BSDF > o.Surface']}
+  legende="Le trio PBR classique. Seule la base color est en sRGB."
+/>
+
+Pour juger un matériau, éclaire la scène avec une **HDRI** (World › Environment Texture) : un métal sans environnement à refléter reste noir.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Base Color, Metallic, Roughness">
+
+Le nœud de sortie du matériau a les mêmes entrées : **Base Color**, **Metallic**, **Roughness**, plus **Specular** (0,5 par défaut, équivalent des 4 %). Les textures de roughness et de metallic se cochent *sRGB* désactivé ; elles sont souvent rangées dans une seule texture ORM (Occlusion, Roughness, Metallic), voir [[channel-packing]]. Exposer les trois valeurs en **Scalar Parameter** et **Vector Parameter** permet de faire toutes les variantes en instances de matériau, voir [[parametres-instances-materiaux]].
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+vec3 F0   = mix(vec3(0.04), base, metallic);
+vec3 F    = F0 + (1.0 - F0) * pow(1.0 - max(dot(H, V), 0.0), 5.0);
+float a   = roughness * roughness;
+float d   = dot(N, H) * dot(N, H) * (a * a - 1.0) + 1.0;
+float D   = a * a / (3.14159 * d * d);
+float k   = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+float G   = NdL / (NdL * (1.0 - k) + k) * NdV / (NdV * (1.0 - k) + k);
+vec3 spec = D * G * F / max(4.0 * NdL * NdV, 1e-3);
+vec3 diff = (1.0 - F) * (1.0 - metallic) * base / 3.14159;
+vec3 couleur = (diff + spec) * lumiere * NdL;
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Valeurs de départ fiables
+
+Plastique : metallic 0, roughness 0,3 à 0,5, base color franche. Caoutchouc : metallic 0, roughness 0,8 à 0,9, base color sombre mais pas noire (pas sous 0,03 en linéaire). Or : metallic 1, base color environ (1,0 ; 0,77 ; 0,34). Chrome : metallic 1, base color gris très clair, roughness sous 0,05. Les métaux ont une base color **claire** : entre 50 et 100 % de luminosité.
+
+### Raconter l'histoire par la roughness
+
+Une texture de roughness porte plus d'information que la base color : une surface plus lisse là où l'on touche (poignées, bords polis), plus rugueuse dans les creux poussiéreux, des traces de doigts sur un écran. Construis-la avec des [[masques]] : usure des arêtes, saleté dans les creux, bruit fin.
+
+### Métal peint et écaillé
+
+Deux jeux de valeurs (peinture : metallic 0 ; métal dessous : metallic 1) mélangés par un masque d'usure. Les valeurs intermédiaires de metallic n'apparaissent que dans la transition, là où elles imitent une fine poussière sur le métal.
+
+## Pièges courants
+
+- **Métal noir** : rien à refléter. Ajoute une HDRI ou un ciel ; un métal n'a pas de diffus, il n'est que reflet.
+- **Metallic à 0,5 partout** : un matériau qui n'existe pas, ni plastique ni métal, qui paraît sale et terne. Garde 0 ou 1, sauf dans les transitions d'un masque.
+- **Base color trop sombre ou trop saturée** : le charbon, la matière la plus sombre courante, est autour de 4 % ; la neige fraîche autour de 80 à 90 %. Une base color noire pure ou blanche pure n'est pas physique et casse l'éclairage, voir [[conservation-energie]].
+- **Ombres ou reflets peints dans la base color** : ils s'ajoutent à ceux du rendu et se contredisent dès que la lumière bouge. La base color doit être plate.
+- **Roughness lue en sRGB** : la courbe gamma décale toutes les valeurs, le matériau paraît plus brillant que prévu. Lis-la en *Non-Color*, voir [[gamma]].
+- **Glossiness au lieu de roughness** : certaines textures (workflow specular gloss) stockent l'inverse. Une texture de glossiness s'inverse (`1 − g`) avant d'aller dans Roughness.
+
+## Mini-défi
+
+Dans le module, fabrique un **aluminium brossé** : un métal pur, une base color gris clair sans teinte marquée, et un reflet flou mais encore lisible, avec une roughness entre 0,3 et 0,5. Passe ensuite sur la grille : à quelle colonne et à quelle ligne ressemble ta sphère ?

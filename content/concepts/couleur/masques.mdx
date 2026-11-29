@@ -1,25 +1,150 @@
 ---
 slug: masques
 titre: "Construire et combiner des masques"
-statut: brouillon
+statut: publie
 domaine: couleur
 chapitre: retouche-compositing
 ordre: 3
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Mix > Factor, Math > Multiply, Math > Maximum, Color Ramp, Lerp Alpha]
+nodes: [Mix > Factor, Math > Multiply, Math > Maximum, Math > Minimum, Color Ramp, Lerp Alpha, Mix Shader, Separate Color]
+usages: [materiaux, terrain, scatter, vfx, stylise]
+nature: technique
 resume: "Un masque est une valeur entre 0 et 1 qui dit où appliquer un effet, et on les combine par multiplication, addition ou max."
+description: >
+  Un masque est une image en noir et blanc, ou plus exactement une valeur entre 0 et 1 en chaque point,
+  qui dit où un effet s'applique : 0, pas du tout, 1, entièrement, entre les deux, un dosage. Presque
+  tout matériau procédural en est fait. La mousse ne pousse que sur le dessus, la rouille que dans les
+  creux, la neige que là où le bruit le permet : chaque condition est un masque, et le résultat final les
+  combine. On fabrique un masque à partir de n'importe quelle information : l'orientation de la normale
+  (le dessus), la hauteur, la courbure ou l'occlusion (les creux), un bruit coupé par un seuil (des
+  taches), une texture peinte, la distance à un objet. On le rend net ou doux avec un smoothstep, un
+  Map Range ou une Color Ramp. Puis on combine. Multiplier deux masques, c'est le « et » : il faut les
+  deux à la fois. Le maximum, c'est le « ou ». Additionner ressemble au « ou » mais déborde au-dessus de
+  1 là où les masques se recouvrent, il faut écrêter. Soustraire, c'est « l'un sauf l'autre ». Un moins
+  le masque l'inverse. Enfin, le masque sert de facteur : dans un Mix de couleurs, un Mix Shader, un Lerp
+  d'Unreal, une densité de scatter ou une sélection en Geometry Nodes. Le module combine deux masques,
+  « le dessus » et « des taches », et montre le résultat sur un matériau roche et mousse.
 questions:
   - mettre de la mousse seulement à certains endroits
   - combiner deux masques
   - contrôler où apparaît un effet
   - mélanger deux textures avec un masque
   - masque de saleté
-synonymes: [mask, masque, alpha mask, combiner des masques, Mix factor, weight]
-effets: [mousse, rouille, neige, mélange de matériaux]
+  - neige seulement sur le dessus et en taches
+  - multiplier ou additionner des masques
+  - inverser un masque
+  - mix shader factor à quoi ça sert
+synonymes: [mask, masque, alpha mask, combiner des masques, Mix factor, weight, poids, facteur de mélange, layer mask, blend mask]
+effets: [mousse, rouille, neige, mélange de matériaux, saleté dans les creux, usure des arêtes]
 prerequis: [step-smoothstep, modes-fusion]
 suites: []
 alternatives: []
-module: null
-idee_module: "Additionner, multiplier et soustraire des masques pour découper un matériau"
+module: MasquesPlayground
+temps: 8
 ---
+
+## Intuition
+
+Un masque, c'est du scotch de peintre en nuances de gris. Là où il est blanc, la nouvelle peinture passe ; là où il est noir, elle ne passe pas ; en gris, elle passe à moitié.
+
+Combiner des masques, c'est de la logique avec des pinceaux. « Sur le dessus **et** dans les taches » : tu multiplies. « Sur le dessus **ou** dans les creux » : tu prends le maximum. « Partout **sauf** près du sol » : tu soustrais. Tant que chaque masque reste entre 0 et 1, ces trois gestes suffisent à décrire presque n'importe quel matériau usé.
+
+## La formule
+
+Avec deux masques $\col{bleu}{A}$ et $\col{orange}{B}$ entre 0 et 1 :
+
+$$
+\text{et} = \col{bleu}{A} \times \col{orange}{B}
+\qquad
+\text{ou} = \max(\col{bleu}{A}, \col{orange}{B})
+\qquad
+\text{sauf} = \operatorname{clamp}(\col{bleu}{A} - \col{orange}{B},\ 0,\ 1)
+\qquad
+\text{non} = 1 - \col{bleu}{A}
+$$
+
+L'addition $\operatorname{clamp}(\col{bleu}{A} + \col{orange}{B})$ est un « ou » plus généreux : deux zones à 0,5 donnent 1. C'est aussi le mode *Screen* des [[modes-fusion]] qui fait un « ou » doux : $1 - (1 - A)(1 - B)$.
+
+Le masque s'utilise ensuite comme facteur d'un [[lerp]] : $\text{résultat} = \operatorname{lerp}(\text{dessous}, \text{dessus}, M)$.
+
+Un masque d'orientation se construit avec le [[produit-scalaire]] de la normale et du haut, rendu net par un [[step-smoothstep|smoothstep]] :
+
+$$
+\col{bleu}{A} = \operatorname{smoothstep}(h - w,\ h + w,\ \vec N \cdot \vec{\text{haut}})
+$$
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="blender-shader" node="Mix › Factor">
+
+Chaque masque est un nœud qui sort une valeur : **Geometry › Normal** passé dans un Separate XYZ (Z = le dessus), un **Noise Texture** coupé par un Map Range, **Ambient Occlusion** ou **Geometry › Pointiness** pour les creux. On les combine avec des **Math** (*Multiply*, *Maximum*, *Subtract* avec Clamp), puis le résultat va dans le **Factor** d'un Mix ou d'un **Mix Shader**.
+
+<NodeTree
+  nodes={[
+    { id: 'g', titre: 'Geometry', categorie: 'entree', col: 0, sorties: ['Normal:vecteur', 'Pointiness'] },
+    { id: 's', titre: 'Separate XYZ', categorie: 'convertisseur', col: 1, entrees: ['Vector:vecteur'], sorties: ['X', 'Y', 'Z'] },
+    { id: 'a', titre: 'Map Range (A : dessus)', categorie: 'convertisseur', col: 2, entrees: ['Value', 'From Min', 'From Max'], sorties: ['Result'] },
+    { id: 'n', titre: 'Noise Texture', categorie: 'texture', col: 1, entrees: ['Vector:vecteur', 'Scale'], sorties: ['Fac'] },
+    { id: 'b', titre: 'Map Range (B : taches)', categorie: 'convertisseur', col: 2, entrees: ['Value', 'From Min', 'From Max'], sorties: ['Result'] },
+    { id: 'm', titre: 'Math (Multiply)', categorie: 'math', col: 3, entrees: ['Value', 'Value'], sorties: ['Value'] },
+    { id: 'x', titre: 'Mix Shader', categorie: 'shader', col: 4, entrees: ['Fac', 'Shader:shader', 'Shader:shader'], sorties: ['Shader:shader'] },
+  ]}
+  liens={['g.Normal > s.Vector', 's.Z > a.Value', 'n.Fac > b.Value', 'a.Result > m.Value', 'b.Result > m.Value', 'm.Value > x.Fac']}
+  legende="A × B : la mousse seulement sur le dessus et seulement dans les taches."
+/>
+
+</Logiciel>
+<Logiciel id="gn" node="Math › Multiply">
+
+En Geometry Nodes, un masque est un champ de 0 à 1 (densité, poids) ou un booléen (sélection). Pour un scatter, multiplie les masques et branche le résultat dans **Density** de *Distribute Points on Faces* ; pour une sélection, compare le masque à un seuil avec **Compare**, ou combine des booléens avec **Boolean Math** (*And*, *Or*, *Not*), qui est la version tout-ou-rien des mêmes opérations. Voir [[densite-par-masque]].
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Lerp › Alpha">
+
+Le masque va dans l'**Alpha** d'un **Lerp** (texture A, texture B). On combine avec **Multiply**, **Max**, **Subtract** suivi de **Saturate** (le clamp entre 0 et 1 d'Unreal, gratuit sur la plupart des GPU), et **OneMinus** pour inverser. Pour un masque « dessus », **VertexNormalWS** › **Mask (B)** donne la composante verticale. Un *Material Layer Blend* fait la même chose entre couches de matériaux.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+float dessus  = smoothstep(0.4, 0.6, normalize(vNormal).z);
+float taches  = smoothstep(0.48, 0.52, bruit(vPosition * 3.0));
+float creux   = 1.0 - ao;
+
+float mousse  = dessus * taches;                 // et
+float salete  = max(creux, taches * 0.5);        // ou
+float propre  = clamp(dessus - creux, 0.0, 1.0); // sauf
+
+vec3 couleur  = mix(roche, mousseCouleur, mousse);
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Mousse sur le dessus, en taches
+
+Masque A : la normale vers le haut, par un smoothstep sur sa composante Z. Masque B : un [[gradient-noise|Perlin]] coupé autour de 0,5. Le produit A × B donne la mousse ; en entrée d'un Mix Shader entre la roche et la mousse, elle n'apparaît que sur les faces tournées vers le ciel et seulement par endroits. Ajoute un peu de bruit à la normale avant le smoothstep pour une limite moins régulière.
+
+### Saleté dans les creux
+
+L'[[ambient-occlusion]] ou la courbure donnent un masque qui vaut 1 dans les recoins. Multiplié par un bruit fin, il évite l'aspect de liseré trop propre ; combiné par maximum avec un masque « bas de l'objet » (la hauteur passée dans un Map Range), il ajoute la boue qui remonte du sol.
+
+### Usure des arêtes
+
+La courbure convexe (*Pointiness* dans Cycles, un bevel baké ailleurs) donne un masque des arêtes saillantes. Soustrais-y un bruit pour que l'usure soit irrégulière, puis utilise-le pour faire apparaître le métal sous la peinture.
+
+## Pièges courants
+
+- **Masque qui dépasse 1** : additionner sans écrêter brûle les recouvrements et fausse le Mix. Ajoute un Clamp, ou utilise le maximum.
+- **Masque gris partout** : un bruit brut reste autour de 0,5. Recontraste-le avec un smoothstep ou une [[float-curve-color-ramp|Color Ramp]] avant de le combiner.
+- **Multiplier des masques doux** : deux masques à 0,5 donnent 0,25, l'effet s'affaiblit plus vite qu'on ne le pense. Recontraste après la multiplication si besoin.
+- **Masque en couleur** : brancher une sortie *Color* dans un facteur prend sa luminance, pas un canal précis. Sépare les canaux (*Separate Color*) si ta texture range trois masques en R, G et B, voir [[channel-packing]].
+- **Espace de couleur** : un masque peint dans une image doit être lu en *Non-Color*, sinon la correction gamma décale toutes ses valeurs, voir [[gamma]].
+
+## Mini-défi
+
+Dans le module, la mousse doit pousser **seulement sur le dessus ET seulement en taches**. Choisis la bonne combinaison, active le matériau, et garde des bords nets, avec une douceur sous 0,1. Essaie ensuite la soustraction : où apparaît la mousse ?
