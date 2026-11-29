@@ -47,6 +47,9 @@ export function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/" end className={lienNav}>
                 Carte
               </NavLink>
+              <NavLink to="/parcours" className={lienNav}>
+                Parcours
+              </NavLink>
               <NavLink to="/concepts" end className={lienNav}>
                 Liste
               </NavLink>

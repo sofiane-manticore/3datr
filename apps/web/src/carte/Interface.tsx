@@ -28,6 +28,8 @@ interface Props {
   filtre: Set<string> | null
   onFiltres: (f: Filtres) => void
   objectif: string | null
+  /** Parcours visé quand l'objectif en est un. */
+  parcours: { slug: string; titre: string } | null
   /** Étapes vers l'objectif, prérequis d'abord, objectif en dernier. */
   etapes: string[] | null
   onObjectif: (slug: string | null) => void
@@ -318,9 +320,9 @@ function BarreFiltres({ filtres, filtre, onFiltres, g }: Props) {
 }
 
 /** Mon objectif : la liste ordonnée des étapes, la prochaine mise en avant. */
-function PanneauObjectif({ g, objectif, etapes, vus, onObjectif, onEtape }: Props & { objectif: string; etapes: string[] }) {
+function PanneauObjectif({ g, objectif, parcours, etapes, vus, onObjectif, onEtape }: Props & { objectif: string; etapes: string[] }) {
   const [ouvert, setOuvert] = useState(false)
-  const cible = g.parSlug.get(objectif)
+  const cible = parcours ?? g.parSlug.get(objectif)
   if (!cible) return null
   const faits = etapes.filter((s) => vus?.has(s)).length
   const prochaine = etapes.find((s) => !vus?.has(s))
@@ -332,10 +334,16 @@ function PanneauObjectif({ g, objectif, etapes, vus, onObjectif, onEtape }: Prop
           <IconeCible />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs text-doux">Mon objectif</p>
-          <p className="font-semibold leading-snug">{cible.titre}</p>
+          <p className="text-xs text-doux">{parcours ? 'Mon parcours' : 'Mon objectif'}</p>
+          {parcours ? (
+            <Link to={`/parcours/${parcours.slug}`} className="font-semibold leading-snug hover:underline">
+              {cible.titre}
+            </Link>
+          ) : (
+            <p className="font-semibold leading-snug">{cible.titre}</p>
+          )}
         </div>
-        <button type="button" onClick={() => onObjectif(null)} className="-mt-1 -mr-1 rounded p-1 text-doux hover:bg-surface-2 hover:text-texte" aria-label="Abandonner l'objectif">
+        <button type="button" onClick={() => onObjectif(null)} className="-mt-1 -mr-1 rounded p-1 text-doux hover:bg-surface-2 hover:text-texte" aria-label={parcours ? 'Éteindre le parcours' : "Abandonner l'objectif"}>
           <svg viewBox="0 0 16 16" className="size-4" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
         </button>
       </div>
@@ -354,7 +362,7 @@ function PanneauObjectif({ g, objectif, etapes, vus, onObjectif, onEtape }: Prop
           <span aria-hidden="true">→</span>
         </button>
       ) : (
-        <p className="mt-2.5 rounded-lg bg-surface-2 px-2.5 py-2 text-xs">Objectif atteint : toutes les étapes sont vues.</p>
+        <p className="mt-2.5 rounded-lg bg-surface-2 px-2.5 py-2 text-xs">{parcours ? 'Parcours terminé' : 'Objectif atteint'} : toutes les étapes sont vues.</p>
       )}
       <button type="button" onClick={() => setOuvert((o) => !o)} aria-expanded={ouvert} className="mt-2 text-xs text-doux hover:text-texte">
         {ouvert ? 'Masquer' : 'Voir'} les {etapes.length} étapes {ouvert ? '▾' : '▸'}
