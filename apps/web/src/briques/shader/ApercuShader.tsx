@@ -101,15 +101,21 @@ function Objet({ forme, fragment, uniforms }: { forme: Forme; fragment: string; 
     return o
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // On écrit dans les uniforms du matériau lui-même : R3F peut lui en avoir donné une copie,
+  // et modifier notre objet `u` n'aurait alors aucun effet sur l'image.
   useEffect(() => {
+    const m = mat.current
+    if (!m) return
     for (const [n, v] of Object.entries(uniforms)) {
-      if (u[n]) u[n].value = valeurGl(v)
+      if (m.uniforms[n]) m.uniforms[n].value = valeurGl(v)
+      else m.uniforms[n] = { value: valeurGl(v) }
     }
     invalidate()
   })
 
   useFrame((_, dt) => {
-    u.uTemps.value = (u.uTemps.value as number) + dt
+    const m = mat.current
+    if (m?.uniforms.uTemps) m.uniforms.uTemps.value += dt
   })
 
   return (

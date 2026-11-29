@@ -1,9 +1,9 @@
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { Grid, Html, Line, OrbitControls } from '@react-three/drei'
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Plane, Quaternion, Vector3, type Mesh } from 'three'
+import { Plane, Quaternion, Vector3, type Group } from 'three'
 import { teinte, useJetons, type Jetons } from '../couleurs'
-import { clamp, normalize, type Vec3 } from '../math'
+import { formater, normalize, type Vec3 } from '../math'
 import type { CouleurVariable } from '../types'
 
 /**
@@ -175,7 +175,8 @@ export function Fleche({
   const pointe = Math.min(0.18, l * 0.4)
   const corps = l - pointe
   return (
-    <group position={de} quaternion={q}>
+    // Tableau neuf à chaque rendu : passer le même objet Quaternion ferait croire à React que rien n'a changé.
+    <group position={de} quaternion={[q.x, q.y, q.z, q.w]}>
       <mesh position={[0, corps / 2, 0]}>
         <cylinderGeometry args={[epaisseur, epaisseur, corps, 12]} />
         <meshBasicMaterial color={c} transparent={opacite < 1} opacity={opacite} />
@@ -261,92 +262,154 @@ export function Arc({ a, b, rayon = 0.45, couleur = 'vert', etiquette }: { a: Ve
 
 const tmp = new Vector3()
 const normalePlan = new Vector3()
+const HAUT_MONDE = new Vector3(0, 1, 0)
 
 /**
- * Point que l'on attrape et déplace (souris ou doigt). Le déplacement se fait dans le plan
- * face à la caméra passant par le point ; avec `plan="sol"`, il reste à hauteur constante.
- * Les coordonnées sont arrondies au `pas` et bornées à la zone de la scène.
+ * Point que l'on attrape et déplace (souris ou doigt).
+ * - Glisser : le point se déplace à l'horizontale, sa hauteur ne change pas.
+ * - Maj + glisser : le point monte ou descend, sans bouger à l'horizontale.
+ * Pendant le survol et le glisser, un trait pointillé le relie au sol et ses coordonnées
+ * s'affichent : on voit toujours où il est en 3D. Les coordonnées sont arrondies au `pas`.
  */
 export function PointDeplacable({
   position,
   onChange,
   couleur = 'accent',
-  rayon = 0.075,
+  rayon = 0.085,
   pas = 0.05,
-  plan = 'ecran',
   limite,
+  nom,
 }: {
   position: Vec3
   onChange: (p: Vec3) => void
   couleur?: CouleurVariable | string
   rayon?: number
   pas?: number
-  plan?: 'ecran' | 'sol'
   limite?: number
+  /** Nom affiché avec les coordonnées (ex. « b »). */
+  nom?: string
 }) {
   const { jetons, taille, convention } = useScene()
-  const ref = useRef<Mesh>(null)
+  const groupe = useRef<Group>(null)
   const plane = useMemo(() => new Plane(), [])
-  const drag = useRef(false)
+  const drag = useRef<null | 'sol' | 'hauteur'>(null)
+  // Écart entre l'endroit attrapé et le centre du point : sans lui, le point sauterait sous le pointeur.
+  const decalage = useRef<Vec3>([0, 0, 0])
   const [survol, setSurvol] = useState(false)
-  const { camera, controls, gl } = useThree()
+  const [actif, setActif] = useState(false)
+  const { camera, controls, gl, invalidate } = useThree()
   const c = couleur === 'accent' ? jetons.accent : teinte(jetons, couleur)
   const borne = limite ?? taille
+  const iHaut = convention === 'z' ? 2 : 1
+  const orbite = (on: boolean) => {
+    if (controls) (controls as unknown as { enabled: boolean }).enabled = on
+  }
 
   const commencer = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation()
     ;(e.target as unknown as Element).setPointerCapture(e.pointerId)
-    drag.current = true
-    if (controls) (controls as unknown as { enabled: boolean }).enabled = false
-    ref.current!.getWorldPosition(tmp)
-    if (plan === 'sol') normalePlan.set(0, 1, 0)
-    else camera.getWorldDirection(normalePlan)
+    orbite(false)
+    drag.current = e.shiftKey ? 'hauteur' : 'sol'
+    setActif(true)
+    groupe.current!.getWorldPosition(tmp)
+    if (drag.current === 'sol') normalePlan.copy(HAUT_MONDE)
+    else {
+      // Plan vertical qui passe par le point et fait face à la caméra.
+      camera.getWorldDirection(normalePlan)
+      normalePlan.y = 0
+      if (normalePlan.lengthSq() < 1e-6) normalePlan.set(0, 0, 1)
+      normalePlan.normalize()
+    }
     plane.setFromNormalAndCoplanarPoint(normalePlan, tmp)
+    const repere = groupe.current!.parent
+    if (repere && e.ray.intersectPlane(plane, tmp)) {
+      repere.worldToLocal(tmp)
+      decalage.current = [position[0] - tmp.x, position[1] - tmp.y, position[2] - tmp.z]
+    } else decalage.current = [0, 0, 0]
     gl.domElement.style.cursor = 'grabbing'
   }
   const deplacer = (e: ThreeEvent<PointerEvent>) => {
-    if (!drag.current || !ref.current?.parent) return
+    const mode = drag.current
+    // Le repère des coordonnées est le groupe de la scène (Z-up ou Y-up), parent du groupe du point.
+    const repere = groupe.current?.parent
+    if (!mode || !repere) return
+    e.stopPropagation()
     if (!e.ray.intersectPlane(plane, tmp)) return
-    ref.current.parent.worldToLocal(tmp)
-    const p = [tmp.x, tmp.y, tmp.z].map((x) => clamp(Math.round(x / pas) * pas, -borne, borne)) as Vec3
-    // Au sol, la hauteur ne bouge pas (axe z en Z-up, y en Y-up).
-    if (plan === 'sol') p[convention === 'z' ? 2 : 1] = position[convention === 'z' ? 2 : 1]
-    if (p.some((x, i) => Math.abs(x - position[i]) > 1e-9)) onChange(p.map((x) => Math.round(x * 1e4) / 1e4) as Vec3)
+    repere.worldToLocal(tmp)
+    const brut = [tmp.x, tmp.y, tmp.z].map((x, i) => x + decalage.current[i])
+    const p = position.map((x, i) => {
+      const garder = mode === 'sol' ? i === iHaut : i !== iHaut
+      return garder ? x : Math.round(Math.min(borne, Math.max(-borne, brut[i])) / pas) * pas
+    }) as Vec3
+    const arrondi = p.map((x) => Math.round(x * 1e4) / 1e4) as Vec3
+    if (arrondi.some((x, i) => Math.abs(x - position[i]) > 1e-9)) onChange(arrondi)
   }
   const finir = (e: ThreeEvent<PointerEvent>) => {
     if (!drag.current) return
-    drag.current = false
+    drag.current = null
+    setActif(false)
     ;(e.target as unknown as Element).releasePointerCapture?.(e.pointerId)
-    if (controls) (controls as unknown as { enabled: boolean }).enabled = true
+    orbite(true)
     gl.domElement.style.cursor = survol ? 'grab' : ''
+    invalidate()
   }
 
+  const sol: Vec3 = [...position]
+  sol[iHaut] = 0
+  const montrer = survol || actif
+
   return (
-    <group position={position}>
-      <mesh
-        ref={ref}
-        onPointerDown={commencer}
-        onPointerMove={deplacer}
-        onPointerUp={finir}
-        onPointerCancel={finir}
-        onPointerOver={(e) => {
-          e.stopPropagation()
-          setSurvol(true)
-          if (!drag.current) gl.domElement.style.cursor = 'grab'
-        }}
-        onPointerOut={() => {
-          setSurvol(false)
-          if (!drag.current) gl.domElement.style.cursor = ''
-        }}
-      >
-        {/* Zone de prise plus grande que le point visible : plus facile au doigt. */}
-        <sphereGeometry args={[rayon * 2.6, 16, 12]} />
-        <meshBasicMaterial transparent opacity={survol ? 0.18 : 0} color={c} depthWrite={false} />
-      </mesh>
-      <mesh raycast={() => null}>
-        <sphereGeometry args={[rayon, 24, 16]} />
-        <meshStandardMaterial color={c} roughness={0.4} />
-      </mesh>
-    </group>
+    <>
+      {/* Repère vertical : du point au sol, pour lire la hauteur. */}
+      {Math.abs(position[iHaut]) > 1e-3 && <Trait points={[position, sol]} couleur={c} pointille opacite={montrer ? 0.9 : 0.45} epaisseur={1} />}
+      <group position={sol}>
+        <mesh rotation={convention === 'z' ? [0, 0, 0] : [-Math.PI / 2, 0, 0]} raycast={() => null}>
+          <ringGeometry args={[rayon * 0.9, rayon * 1.25, 24]} />
+          <meshBasicMaterial color={c} transparent opacity={montrer ? 0.8 : 0.35} depthWrite={false} side={2} />
+        </mesh>
+      </group>
+      <group ref={groupe} position={position}>
+        <mesh
+          onPointerDown={commencer}
+          onPointerMove={deplacer}
+          onPointerUp={finir}
+          onPointerCancel={finir}
+          onPointerOver={(e) => {
+            e.stopPropagation()
+            setSurvol(true)
+            // Désactiver l'orbite dès le survol : sinon elle démarre aussi au clic et la caméra bouge.
+            if (!drag.current) {
+              orbite(false)
+              gl.domElement.style.cursor = 'grab'
+            }
+          }}
+          onPointerOut={() => {
+            setSurvol(false)
+            if (!drag.current) {
+              orbite(true)
+              gl.domElement.style.cursor = ''
+            }
+          }}
+        >
+          {/* Zone de prise plus grande que la boule visible : plus facile au doigt. */}
+          <sphereGeometry args={[rayon * 2.2, 16, 12]} />
+          <meshBasicMaterial transparent opacity={montrer ? 0.16 : 0} color={c} depthWrite={false} />
+        </mesh>
+        <mesh raycast={() => null} scale={actif ? 1.25 : 1}>
+          <sphereGeometry args={[rayon, 24, 16]} />
+          <meshStandardMaterial color={c} roughness={0.35} emissive={c} emissiveIntensity={montrer ? 0.35 : 0.1} />
+        </mesh>
+        {montrer && (
+          <Html position={[0, 0, 0]} center zIndexRange={[7, 0]} style={{ pointerEvents: 'none' }}>
+            <span
+              className="block -translate-y-8 rounded bg-fond/85 px-1.5 py-0.5 font-mono text-[11px] whitespace-nowrap"
+              style={{ color: c, border: `1px solid ${c}55` }}
+            >
+              {nom ? `${nom} = ` : ''}({position.map((x) => formater(x, 2)).join(' ; ')})
+            </span>
+          </Html>
+        )}
+      </group>
+    </>
   )
 }
