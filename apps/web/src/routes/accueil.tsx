@@ -1,5 +1,5 @@
 import type { Route } from './+types/accueil'
-import { lireGraphe } from '../lib/catalogue.server'
+import { lireCatalogue, lireGraphe } from '../lib/catalogue.server'
 import { Constellation } from '../carte/Constellation'
 
 export const handle = { pleinEcran: true }
@@ -11,6 +11,7 @@ export function loader() {
     domaines: g.domaines,
     noeuds: g.noeuds,
     liens: g.liens,
+    parcours: lireCatalogue().parcours.map((p) => ({ slug: p.slug, titre: p.titre, concepts: p.concepts })),
   }
 }
 

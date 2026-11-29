@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { type Graphe, type NoeudGraphe, etapesVers, relations } from '@3datr/core'
+import { objectifParcours, parcoursDeLObjectif } from '../lib/parcours'
 import { useVus } from '../lib/progression'
 import { type Filtres, FILTRES_VIDES, retenir, useObjectif } from './objectif'
 import { type Camera, cadrer, interpoler, versCarte, zoomerAutour } from './camera'
@@ -11,7 +12,10 @@ import { Interface } from './Interface'
 
 const CLE_CAMERA = '3datr-camera'
 
-export type DonneesCarte = Pick<Graphe, 'noeuds' | 'liens' | 'domaines'>
+export type DonneesCarte = Pick<Graphe, 'noeuds' | 'liens' | 'domaines'> & {
+  /** Parcours guidés : l'objectif de la carte peut en être un. */
+  parcours?: { slug: string; titre: string; concepts: string[] }[]
+}
 
 /**
  * La carte des concepts : un canevas infini où l'on se déplace (glisser, molette, pincer).
@@ -47,16 +51,28 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
   const [filtres, setFiltres] = useState<Filtres>(FILTRES_VIDES)
   const [objectif, setObjectif] = useObjectif()
   const rel = useMemo(() => relations(g.liens), [g])
-  const etapes = useMemo(() => (objectif && g.parSlug.has(objectif) ? etapesVers(rel, objectif) : null), [rel, objectif, g])
+  // L'objectif est un concept (ses prérequis dans l'ordre) ou un parcours (ses étapes telles qu'écrites).
+  const parcoursVise = useMemo(() => {
+    const s = parcoursDeLObjectif(objectif)
+    return s ? (donnees.parcours?.find((p) => p.slug === s) ?? null) : null
+  }, [objectif, donnees.parcours])
+  const etapes = useMemo(() => {
+    if (parcoursVise) return parcoursVise.concepts.filter((s) => g.parSlug.has(s))
+    return objectif && g.parSlug.has(objectif) ? etapesVers(rel, objectif) : null
+  }, [rel, objectif, g, parcoursVise])
   const filtre = useMemo(() => retenir(g.noeuds, filtres, vus), [g, filtres, vus])
 
   const vise = survol ?? selection
   const focus = useMemo<Focus | null>(() => {
     if (vise) return { slug: vise, chemin: ancetres(g, vise), suites: new Set(g.suites.get(vise) ?? []) }
     // Sans rien de visé, la carte garde allumé le chemin vers l'objectif.
+    if (etapes && parcoursVise && etapes.length) {
+      const fin = etapes[etapes.length - 1]!
+      return { slug: fin, chemin: new Set(etapes.slice(0, -1)), suites: new Set(), trace: etapes }
+    }
     if (etapes && objectif) return { slug: objectif, chemin: new Set(etapes.filter((s) => s !== objectif)), suites: new Set() }
     return null
-  }, [g, vise, etapes, objectif])
+  }, [g, vise, etapes, objectif, parcoursVise])
 
   // Tout ce que la boucle de dessin lit, sans repasser par React à chaque image.
   const etat = useRef<EtatDessin | null>(null)
@@ -200,16 +216,44 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
   useEffect(() => {
     if (!pret || lu.current) return
     lu.current = true
-    const s = new URLSearchParams(window.location.search).get('concept')
+    const params = new URLSearchParams(window.location.search)
+    const s = params.get('concept')
+    const p = donnees.parcours?.find((x) => x.slug === params.get('parcours'))
     if (s && g.parSlug.has(s)) allerVers(s)
-  }, [pret, g, allerVers])
+    else if (p) {
+      // /?parcours=<slug> : le parcours devient l'objectif et la caméra cadre toutes ses étapes.
+      setObjectif(objectifParcours(p.slug))
+      const e = etat.current
+      const blocs = p.concepts.map((x) => e?.disposition.cartes.get(x)).filter((b) => b !== undefined)
+      if (e && blocs.length) {
+        const b = {
+          minX: Math.min(...blocs.map((c) => c.x - c.w / 2)),
+          minY: Math.min(...blocs.map((c) => c.y - c.h / 2)),
+          maxX: Math.max(...blocs.map((c) => c.x + c.w / 2)),
+          maxY: Math.max(...blocs.map((c) => c.y + c.h / 2)),
+        }
+        // Sur grand écran, la légende occupe la gauche et le panneau du parcours la droite.
+        const gauche = e.largeur >= 640 ? 260 : 0
+        const droite = e.largeur >= 640 ? 300 : 0
+        const l = e.largeur - gauche - droite
+        const h = e.hauteur - (e.largeur >= 640 ? 0 : 200)
+        // Deux passes : les étiquettes des étapes dépassent à droite des cartes, d'environ 200 px à l'écran.
+        const marge = e.largeur >= 640 ? 50 : 12
+        const c0 = cadrer(b, l, h, marge)
+        const c = cadrer({ ...b, maxX: b.maxX + Math.min(200, l / 3) / c0.k }, l, h, marge)
+        voler({ ...c, x: c.x + (droite - gauche) / 2 / c.k, y: c.y - (e.largeur >= 640 ? 0 : 100 / c.k) })
+      }
+    }
+  }, [pret, g, allerVers, donnees.parcours, setObjectif, voler])
   useEffect(() => {
     if (!lu.current) return
     const u = new URL(window.location.href)
     if (selection) u.searchParams.set('concept', selection)
     else u.searchParams.delete('concept')
+    if (parcoursVise) u.searchParams.set('parcours', parcoursVise.slug)
+    else u.searchParams.delete('parcours')
     if (u.href !== window.location.href) window.history.replaceState(window.history.state, '', u)
-  }, [selection])
+  }, [selection, parcoursVise])
 
   const allerAuDomaine = useCallback(
     (slug: string) => {
@@ -445,6 +489,7 @@ export function Constellation({ donnees }: { donnees: DonneesCarte }) {
         filtre={filtre}
         onFiltres={setFiltres}
         objectif={objectif}
+        parcours={parcoursVise}
         etapes={etapes}
         onObjectif={setObjectif}
         onEtape={allerVers}
