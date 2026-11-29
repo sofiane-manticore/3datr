@@ -83,6 +83,22 @@ calculée dans le navigateur (`apps/web/src/carte/disposition.ts`), à partir de
 garantit qu'aucune carte n'en recouvre une autre.
 La liste texte des concepts est sur `/concepts`.
 
+## Parcours
+
+Un parcours est une liste ordonnée de concepts dans `content/parcours/<slug>.yaml` (`slug`, `titre`, `description`,
+`concepts`). Rien d'autre à coder : le build pré-rend `/parcours` (tous les parcours, avec la progression) et
+`/parcours/<slug>` (`apps/web/src/parcours/PageParcours.tsx`) :
+
+- les étapes dans l'ordre, vues, défi réussi ou en préparation, la prochaine mise en avant ;
+- « Commencer » ou « Reprendre » vers la première étape pas encore vue ;
+- « Utile à connaître avant » : les prérequis directs des étapes qui ne sont pas dans le parcours ;
+- « Allumer sur la carte » : le parcours devient l'objectif de la carte (`/?parcours=<slug>`), qui relie ses étapes
+  par un chemin lumineux numéroté et cadre l'ensemble.
+
+Les liens d'étape portent `?parcours=<slug>` : la page concept affiche alors un bandeau « étape 3 / 11 » et remplace
+la navigation du chapitre par l'étape précédente et suivante du parcours. La logique partagée est dans
+`apps/web/src/lib/parcours.ts`.
+
 ## Pages concept
 
 `pnpm build` pré-rend une page HTML par concept (`/concepts/<slug>`), avec ses données en `.data`.

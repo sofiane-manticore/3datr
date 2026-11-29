@@ -10,6 +10,7 @@ import { LienConcept } from './LienConcept'
 import { Logiciel, Logiciels } from './Logiciels'
 import { NodeTree } from './NodeTree'
 import { NavigationChapitre, PourAllerPlusLoin } from './PourAllerPlusLoin'
+import { BandeauParcours, NavigationParcours, useDansUnParcours } from './NavigationParcours'
 import { Retour } from './Retour'
 
 /** Marqueur posé par le plugin remark-sections autour de chaque section rédigée. */
@@ -70,7 +71,10 @@ export function PageConcept({ donnees, Contenu }: { donnees: DonneesConcept; Con
         style={{ ["--domaine" as string]: donnees.domaine.couleur }}
       >
         <article className="min-w-0 max-w-3xl space-y-12">
-          <EnTete />
+          <div className="space-y-4">
+            <BandeauParcours />
+            <EnTete />
+          </div>
           {redigee('intuition')}
           <BlocSection id="module" titreVisible={false}>
             <EmplacementModule />
@@ -84,7 +88,8 @@ export function PageConcept({ donnees, Contenu }: { donnees: DonneesConcept; Con
           </BlocSection>
           {redigee('defi')}
           <Retour />
-          <NavigationChapitre />
+          <NavigationParcours />
+          <NavigationChapitreHorsParcours />
         </article>
         <Sommaire ids={presentes.map((s) => s.id).filter((id) => id !== 'en-tete')} />
       </main>
@@ -160,4 +165,8 @@ function Sommaire({ ids }: { ids: IdSection[] }) {
       </div>
     </nav>
   )
+}
+
+function NavigationChapitreHorsParcours() {
+  return useDansUnParcours() ? null : <NavigationChapitre />
 }

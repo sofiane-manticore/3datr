@@ -36,6 +36,8 @@ export interface Focus {
   slug: string
   chemin: Set<string>
   suites: Set<string>
+  /** Parcours suivi : ses étapes dans l'ordre, reliées par un chemin lumineux et numérotées. */
+  trace?: string[]
 }
 
 export interface EtatDessin {
@@ -142,6 +144,38 @@ export function dessiner(ctx: CanvasRenderingContext2D, g: GrapheCarte, e: EtatD
     }
   }
 
+  // Parcours suivi : un trait lumineux relie les étapes dans l'ordre, sous les cartes.
+  const numeros = new Map<string, number>()
+  if (focus?.trace && focus.trace.length > 1) {
+    const pts = focus.trace.map((s) => D.cartes.get(s)).filter((b) => b !== undefined)
+    focus.trace.forEach((s, i) => numeros.set(s, i + 1))
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const chemin = () => {
+      ctx.beginPath()
+      ctx.moveTo(pts[0]!.x, pts[0]!.y)
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1]!
+        const b = pts[i]!
+        // Légère courbe, toujours du même côté : le chemin se lit comme une route, pas comme une toile.
+        const c = { x: (a.x + b.x) / 2 - (b.y - a.y) * 0.1, y: (a.y + b.y) / 2 + (b.x - a.x) * 0.1 }
+        ctx.quadraticCurveTo(c.x, c.y, b.x, b.y)
+      }
+    }
+    ctx.strokeStyle = avecAlpha(P.accent, P.sombre ? 0.22 : 0.16)
+    ctx.lineWidth = Math.max(14, 14 * px)
+    chemin()
+    ctx.stroke()
+    ctx.shadowColor = P.accent
+    ctx.shadowBlur = 12 * e.dpr
+    ctx.strokeStyle = avecAlpha(P.accent, 0.95)
+    ctx.lineWidth = Math.max(3, 3 * px)
+    chemin()
+    ctx.stroke()
+    ctx.restore()
+  }
+
   // Cartes des concepts.
   const lisible = TEXTE_CARTE.taille * cam.k >= 7.5
   for (const n of g.noeuds) {
@@ -230,6 +264,50 @@ export function dessiner(ctx: CanvasRenderingContext2D, g: GrapheCarte, e: EtatD
       ctx.fillText(l, t.x, t.y - h / 2 + (TEXTE_TITRE.padY + TEXTE_TITRE.interligne * (i + 0.5)) * echelle),
     )
     ctx.globalAlpha = 1
+  }
+
+  // Étapes du parcours, par-dessus tout : un numéro de taille fixe à l'écran et, de loin, le titre
+  // (sauf s'il chevaucherait celui d'une étape précédente : le numéro suffit alors).
+  const etiquettes: { x0: number; y0: number; x1: number; y1: number }[] = []
+  for (const [slug, numero] of numeros) {
+    const b = D.cartes.get(slug)
+    const n = g.parSlug.get(slug)
+    if (!b || !n) continue
+    const vu = e.vus.has(slug)
+    const r = 10 * px
+    const cx = b.x - b.w / 2
+    const cy = b.y - b.h / 2
+    ctx.font = `600 ${12 * px}px ${P.police}`
+    const tw = ctx.measureText(n.titre).width
+    const rect = { x0: cx - r, y0: cy - r, x1: cx + tw + r + 10 * px, y1: cy + r }
+    const libre = !etiquettes.some((o) => rect.x0 < o.x1 && rect.x1 > o.x0 && rect.y0 < o.y1 && rect.y1 > o.y0)
+    if (!lisible && libre) {
+      // Étiquette lisible même quand la carte n'est plus qu'une barre grise.
+      etiquettes.push(rect)
+      ctx.fillStyle = avecAlpha(P.fond, 0.9)
+      ctx.strokeStyle = avecAlpha(P.accent, 0.6)
+      ctx.lineWidth = px
+      ctx.beginPath()
+      ctx.roundRect(cx - r, cy - r, tw + r * 2 + 10 * px, r * 2, r)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = P.texte
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(n.titre, cx + r + 4 * px, cy)
+    }
+    ctx.fillStyle = vu ? P.accent : P.fond
+    ctx.strokeStyle = P.accent
+    ctx.lineWidth = 1.5 * px
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = vu ? P.fond : P.accent
+    ctx.font = `700 ${11 * px}px ${P.police}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(String(numero), cx, cy + 0.5 * px)
   }
 }
 

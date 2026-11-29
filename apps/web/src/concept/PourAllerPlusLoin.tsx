@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import { lienEtape } from '../lib/parcours'
 import { useVus } from '../lib/progression'
 import { useConcept } from './contexte'
 import { CarteLocale } from './CarteLocale'
@@ -52,10 +53,17 @@ export function PourAllerPlusLoin() {
           <ul className="space-y-1.5">
             {parcours.map((p) => (
               <li key={p.slug} className="flex flex-wrap items-baseline gap-x-2">
-                <span className="font-medium">{p.titre}</span>
+                <Link to={`/parcours/${p.slug}`} prefetch="intent" className="font-medium underline-offset-4 hover:underline">
+                  {p.titre}
+                </Link>
                 <span className="text-sm text-doux">
                   étape {p.position} sur {p.total}
                 </span>
+                {p.suivant && apercus[p.suivant] && (
+                  <Link to={lienEtape(p.slug, p.suivant)} prefetch="intent" className="text-sm text-doux hover:text-texte">
+                    · ensuite : {apercus[p.suivant]!.titre} →
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
