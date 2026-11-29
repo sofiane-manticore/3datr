@@ -1,25 +1,201 @@
 ---
 slug: attributs
 titre: "Attributs (position, normale, attributs nommés)"
-statut: brouillon
+statut: publie
 domaine: geometry-nodes
 chapitre: attributs-domaines
 ordre: 1
 niveau: facile
-logiciels: [gn]
-nodes: [Named Attribute, Store Named Attribute, Position, Normal, Attribute]
+logiciels: [gn, blender-shader, unreal-material, code]
+nodes: [Named Attribute, Store Named Attribute, Remove Named Attribute, Position, Set Position, Normal, Attribute, Viewer, VertexColor]
+usages: [materiaux, terrain, scatter]
+nature: fondamental
 resume: "Les données stockées sur chaque élément de la géométrie, comme la position, la normale ou un attribut nommé."
+description: >
+  Un attribut est une colonne de données posée sur la géométrie : une valeur par point, par face,
+  par arête ou par coin. La position de chaque sommet est un attribut, la normale aussi, tout comme
+  l'index de matériau d'une face ou les coordonnées UV d'un coin. Dans Geometry Nodes, on lit ces
+  données avec des nodes comme Position ou Normal, et on les voit toutes dans le Spreadsheet, le
+  tableur de Blender, une ligne par élément et une colonne par attribut. Store Named Attribute crée
+  ses propres colonnes : on calcule une valeur, par exemple la hauteur ou la pente d'un terrain, on
+  lui donne un nom, et elle voyage avec la géométrie jusqu'à la fin de l'arbre de nodes. Named
+  Attribute la relit plus loin, dans un autre node group ou sur un autre modificateur, et le node
+  Attribute du Shader Editor la récupère dans le matériau pour mélanger de la neige, de la mousse
+  ou de la roche. Un attribut nommé est une photo prise au moment du Store : si on déplace les points
+  ensuite, la position change mais la valeur enregistrée reste celle du moment où elle a été écrite.
+  C'est ce qui permet de garder la position d'origine avant une déformation, de transmettre un
+  masque au shader, ou d'exporter des couleurs de sommets vers Unreal. Les pièges les plus courants
+  sont une faute de frappe dans le nom, qui renvoie zéro sans prévenir, un mauvais domaine ou un
+  mauvais type de données, et une géométrie qui ne passe pas par le node qui a écrit l'attribut.
 questions:
   - stocker une valeur sur chaque point
   - lire une donnée créée plus tôt
   - c'est quoi un attribut
   - voir les valeurs dans le tableur
   - garder une info pour plus tard
-synonymes: [attribute, attributs, named attribute, position, données par point, attribut nommé]
-effets: [variation par point, données de géométrie]
+  - mon named attribute vaut zéro partout
+  - récupérer un attribut geometry nodes dans le shader
+  - garder la position avant la déformation
+  - envoyer un masque de pente au matériau
+synonymes: [attribute, attributs, named attribute, attribut nommé, position, données par point, vertex attribute, point attribute, spreadsheet, store named attribute]
+effets: [variation par point, données de géométrie, masque de pente, position de repos]
 prerequis: [anatomie-maillage]
 suites: []
 alternatives: []
-module: null
-idee_module: "Tableur des attributs d'un maillage synchronisé avec la vue 3D, cliquer une ligne surligne le point"
+module: AttributsPlayground
+temps: 12
 ---
+
+## Intuition
+
+Une géométrie, c'est un tableur. Chaque point est une ligne, et chaque **attribut** est une colonne : la position, la normale, puis toutes les colonnes que tu ajoutes toi-même. Le Spreadsheet de Blender montre exactement ce tableau.
+
+Pense à une étiquette collée sur chaque sommet. **Store Named Attribute** écrit quelque chose sur l'étiquette (« hauteur : 0,32 »), **Named Attribute** la relit plus tard. Si tu déplaces le sommet ensuite, l'étiquette reste la même : elle garde ce qu'on y a écrit, pas ce que le sommet est devenu.
+
+## La formule
+
+Un attribut associe une valeur à chaque élément d'indice $i$. La grille du module place ses points avec une onde :
+
+$$
+z_i = \col{jaune}{A}\,\sin(\col{orange}{f}\,x_i)\,\cos(\col{orange}{f}\,y_i)
+\qquad i = 0 \dots \col{bleu}{n}^2 - 1
+$$
+
+On en tire des attributs nommés, calculés depuis la position $\vec p_i$ et la normale $\col{violet}{\vec N_i}$ :
+
+$$
+\col{vert}{\text{hauteur}_i} = z_i
+\qquad
+\col{vert}{\text{pente}_i} = 1 - \col{violet}{N_{i,z}}
+\qquad
+\col{vert}{\text{distance}_i} = \sqrt{x_i^2 + y_i^2}
+$$
+
+Un Set Position placé **après** le Store déplace les points sans toucher à ce qui a été écrit :
+
+$$
+\vec p_i\,' = \vec p_i + (0,\ 0,\ \col{rose}{d})
+\qquad
+\col{vert}{\text{hauteur}_i}\ \text{inchangée}
+$$
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Store Named Attribute · Named Attribute">
+
+**Lire un attribut intégré** : Position, Normal, Index, ID… ce sont des nodes d'entrée (losanges, ce sont des [[champs-fields|champs]]). **Écrire un attribut à toi** : **Store Named Attribute**, avec un nom, un type (Float, Vector, Color, Boolean…) et un [[domaines|domaine]] (Point, Face, Edge, Face Corner…). **Le relire** : **Named Attribute**, même nom, même type.
+
+<NodeTree
+  nodes={[
+    { id: 'grid', titre: 'Grid', categorie: 'geometrie', col: 0, sorties: ['Mesh:geometrie'] },
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'sep', titre: 'Separate XYZ', categorie: 'convertisseur', col: 1, entrees: ['Vector:vecteur'], sorties: ['X', 'Y', 'Z'] },
+    { id: 'store', titre: 'Store Named Attribute', categorie: 'geometrie', col: 2, entrees: ['Geometry:geometrie', 'Selection:booleen', 'Name:texte', 'Value'], sorties: ['Geometry:geometrie'] },
+    { id: 'set', titre: 'Set Position', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Selection:booleen', 'Position:vecteur', 'Offset:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['grid.Mesh > store.Geometry', 'pos.Position > sep.Vector', 'sep.Z > store.Value', 'store.Geometry > set.Geometry']}
+  legende="Name réglé sur « hauteur ». Le Set Position qui suit peut monter la grille : « hauteur » ne bouge pas."
+/>
+
+Pour vérifier, ouvre le **Spreadsheet** (éditeur Spreadsheet, ou Ctrl+Shift+clic sur un node pour brancher un **Viewer**). Choisis le domaine à gauche : ta colonne apparaît à côté de `position`. **Remove Named Attribute** l'efface quand elle ne sert plus, ce qui allège la géométrie.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Attribute">
+
+Le node **Attribute** (Input › Attribute) relit dans le matériau un attribut écrit par Geometry Nodes. Laisse **Type** sur *Geometry*, tape le nom exact, et prends la sortie **Fac** pour un float, **Vector** ou **Color** sinon. La valeur est interpolée entre les sommets, sur toute la surface.
+
+<NodeTree
+  nodes={[
+    { id: 'attr', titre: 'Attribute', categorie: 'entree', col: 0, sorties: ['Color:couleur', 'Vector:vecteur', 'Fac:float'] },
+    { id: 'ramp', titre: 'Color Ramp', categorie: 'convertisseur', col: 1, entrees: ['Fac'], sorties: ['Color:couleur', 'Alpha'] },
+    { id: 'bsdf', titre: 'Principled BSDF', categorie: 'shader', col: 2, entrees: ['Base Color:couleur'], sorties: ['BSDF:shader'] },
+  ]}
+  liens={['attr.Fac > ramp.Fac', 'ramp.Color > bsdf.Base Color']}
+  legende="Attribute réglé sur « pente » : herbe sur le plat, roche dans les pentes."
+/>
+
+Pour un attribut posé sur des instances, le type devient *Instancer*. Le détail est dans [[attributs-vers-shader]].
+
+</Logiciel>
+<Logiciel id="unreal-material" node="VertexColor">
+
+Le Material Editor ne lit pas d'attributs nommés : les données du maillage arrivent par des canaux fixes. **VertexColor** pour la couleur des sommets (quatre floats RGBA), **TexCoord** pour les UV, **VertexNormalWS** pour la normale, **Absolute World Position** pour la position.
+
+Pour faire passer un attribut de Blender vers Unreal, écris-le dans un attribut de couleur (domaine *Face Corner*, type *Byte Color*) : il est exporté en FBX comme couleur de sommets et ressort dans **VertexColor**, un canal par masque.
+
+Dans **PCG**, les points portent aussi des attributs : des propriétés intégrées (`$Position`, `$Density`, `$Seed`…) et des attributs à toi, créés avec **Create Attribute** et relus par leur nom dans les nodes suivants. C'est la même idée qu'ici, voir [[pcg-unreal]].
+
+</Logiciel>
+<Logiciel id="code">
+
+En Python, les attributs d'un maillage sont dans `mesh.attributes`. Pour lire ce que Geometry Nodes a écrit, il faut la géométrie **évaluée**, après les modificateurs :
+
+```python
+import bpy
+
+obj = bpy.context.object
+deps = bpy.context.evaluated_depsgraph_get()
+mesh = obj.evaluated_get(deps).data
+
+attr = mesh.attributes.get("hauteur")
+if attr is None:  # le même piège que la sortie Exists de Named Attribute
+    print("pas d'attribut hauteur")
+else:
+    print(attr.domain, attr.data_type, [d.value for d in attr.data][:5])
+
+# Écrire un attribut sur le maillage d'origine, une valeur par sommet
+me = obj.data
+h = me.attributes.get("hauteur") or me.attributes.new(name="hauteur", type='FLOAT', domain='POINT')
+h.data.foreach_set("value", [v.co.z for v in me.vertices])
+```
+
+Sur la carte graphique, un attribut par sommet est une entrée du vertex shader, interpolée jusqu'au fragment shader :
+
+```glsl
+uniform mat4 projection, view, model;
+in vec3 position;
+in vec3 normal;
+in float hauteur;   // un attribut nommé, comme dans Blender
+out float vHauteur;
+
+void main() {
+  vHauteur = hauteur;
+  gl_Position = projection * view * model * vec4(position, 1.0);
+}
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Un masque de pente pour le matériau
+
+Calcule la pente avec la normale (1 moins sa composante Z, ou un [[produit-scalaire]] avec l'axe du haut), stocke-la sous le nom « pente », puis relis-la avec le node Attribute du shader. Un Color Ramp mélange herbe et roche. Le calcul reste dans Geometry Nodes, et le masque suit la géométrie si elle change.
+
+### Garder la position avant la déformation
+
+Juste après le Grid, stocke `Position` dans un attribut Vector nommé « position_repos ». Déforme ensuite avec du bruit ou un Set Position. Dans le shader, utilise « position_repos » comme coordonnée de texture : la texture reste collée à la surface au lieu de glisser quand la forme bouge. Blender propose aussi l'attribut intégré `rest_position` pour le même usage.
+
+### Envoyer des masques à Unreal
+
+Stocke trois masques (pente, hauteur, bord) dans un seul attribut de couleur, un par canal R, G et B, sur le domaine Face Corner. À l'export FBX ils deviennent la couleur des sommets, et le node VertexColor les rend au material Unreal.
+
+## Pièges courants
+
+- **Faute de frappe dans le nom** : Named Attribute renvoie 0 partout, sans erreur. Branche sa sortie **Exists** sur un Viewer ou regarde le Spreadsheet : la colonne existe-t-elle, avec ce nom exact ? Les noms respectent la casse.
+- **La géométrie ne passe pas par le Store** : l'attribut n'existe que sur la géométrie qui sort de Store Named Attribute. Si une autre branche rejoint le Group Output, elle ne le porte pas.
+- **Croire que l'attribut se met à jour** : c'est une photo. Déplacer les points après le Store ne change pas la valeur écrite, c'est ce que montre le curseur rose du module. Si tu veux une valeur qui suit, recalcule-la ou regarde [[capture-attribute]].
+- **Mauvais domaine** : écrire sur Face puis lire sur Point fait une moyenne des faces voisines. Ce n'est pas faux, mais les arêtes deviennent floues. Voir [[transfert-domaines]].
+- **Mauvais type** : un Float lu en Vector donne (v, v, v), un Vector lu en Float donne la moyenne des composantes. Choisis le même type des deux côtés.
+
+<Encadre type="astuce" titre="Les colonnes cachées">
+Les attributs dont le nom commence par un point (`.select_vert`, `.edge_verts`…) sont internes à Blender et masqués dans le Spreadsheet. Évite ce préfixe pour tes propres attributs.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, fais écrire la **pente** par Store Named Attribute, puis règle la grille pour que la colonne pente vaille 0 sur **toutes** les lignes. Que deviennent les flèches des normales ?
+
+Ensuite, repasse sur la **hauteur** et monte la grille avec le curseur rose. Compare `position.z` et `hauteur` sur une même ligne : pourquoi ne sont-elles plus égales ?
