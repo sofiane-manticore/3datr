@@ -1,25 +1,152 @@
 ---
 slug: instances
 titre: "Instances contre géométrie réalisée"
-statut: brouillon
+statut: publie
 domaine: geometry-nodes
 chapitre: scatter-instances
 ordre: 3
 niveau: moyen
-logiciels: [gn, unreal-material]
-nodes: [Instance on Points, Realize Instances, Instance Static Mesh]
+logiciels: [gn, unreal-material, code]
+nodes: [Instance on Points, Realize Instances, Instance Static Mesh, Translate Instances, Rotate Instances, Scale Instances, Collection Info, Object Info]
+usages: [scatter, terrain, hard-surface]
+nature: fondamental
 resume: "Une instance est une copie légère qui partage la géométrie d'origine, bien plus économe qu'une géométrie réalisée."
+description: >
+  Quand on pose un arbre sur dix mille points, on ne veut pas dix mille arbres en mémoire. Une
+  instance est une copie légère : elle ne stocke que sa transformation, une position, une rotation
+  et une échelle rangées dans une matrice, et une référence vers la géométrie d'origine, qui
+  n'existe qu'une fois. Instance on Points crée ces copies, une par point, et la carte graphique
+  dessine le même maillage à chaque endroit. Une scène de forêt peut ainsi afficher des millions
+  de triangles avec quelques mégaoctets. Realize Instances fait l'inverse : il recopie vraiment la
+  géométrie pour chaque instance et fusionne tout en un seul gros maillage. L'image ne change pas,
+  mais le nombre de sommets et la mémoire sont multipliés par le nombre de copies. On réalise
+  quand on a besoin de toucher aux sommets de chaque copie séparément : déformer chaque rocher
+  différemment, fusionner les copies avec un booléen, lire la position de leurs sommets, ou
+  exporter un maillage unique. Tant qu'on ne fait que déplacer, tourner ou mettre à l'échelle des
+  copies entières, on garde les instances, avec Translate, Rotate et Scale Instances. Dans le
+  Spreadsheet, les instances ont leur propre domaine, une ligne par copie, avec leur matrice de
+  transformation. Dans Unreal, Instanced Static Mesh, le foliage et PCG reposent sur la même idée,
+  avec le même avantage : un seul appel de dessin pour des milliers de copies.
 questions:
   - mettre un objet sur chaque point
   - copier des milliers d'arbres sans ramer
   - différence entre instance et géométrie réelle
   - quand réaliser les instances
   - scène lourde avec beaucoup d'objets
-synonymes: [instance, instancing, instance on points, realize instances, copies, duplication]
-effets: [forêts, foules, scatter massif]
+  - mon modifier ne marche pas sur les instances
+  - set position ne bouge pas mes instances
+  - pourquoi realize instances rend la scène lente
+synonymes: [instance, instancing, instance on points, realize instances, copies, duplication, ISM, instanced static mesh, géométrie réalisée, HISM]
+effets: [forêts, foules, scatter massif, millions de triangles légers]
 prerequis: [distribution-points, translation-rotation-echelle]
 suites: []
 alternatives: []
-module: null
-idee_module: "Compteur de mémoire et de sommets en instanciant puis en réalisant"
+module: InstancesPlayground
+temps: 12
 ---
+
+## Intuition
+
+Une instance, c'est un **tampon encreur**. Tu graves le motif une seule fois, puis tu tamponnes où tu veux, à l'endroit, de travers, plus grand ou plus petit. Ce que tu gardes en mémoire, c'est le tampon et la liste des endroits.
+
+**Réaliser**, c'est redessiner le motif à la main à chaque endroit : le résultat a l'air identique, mais chaque copie existe vraiment, avec tous ses traits. Tu peux alors retoucher une copie sans toucher aux autres, mais tu as tout payé autant de fois.
+
+## La formule
+
+Pour $\col{bleu}{N}$ copies d'un maillage de $V$ sommets, la mémoire grossit très différemment :
+
+$$
+M_\text{instances} \approx M_\text{maillage} + \col{bleu}{N} \times 68\ \text{o}
+\qquad
+M_\text{réalisée} \approx \col{bleu}{N} \times M_\text{maillage}
+$$
+
+68 octets par instance : une matrice $4 \times 4$ de floats (64 octets) et une référence. Chaque copie est placée par sa matrice, composée d'une échelle $\col{jaune}{k}$, d'une rotation $\col{orange}{\theta}$ et d'une translation $\vec p_i$ :
+
+$$
+\vec x\,' = \vec p_i + R_z(\col{orange}{\theta})\,(\col{jaune}{k}\,\vec x)
+$$
+
+Une Ico Sphere à 4 subdivisions (642 sommets) posée 400 fois : environ 85 Ko en instances, plus de 22 Mo réalisée.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Instance on Points · Realize Instances">
+
+**Instance on Points** pose la géométrie branchée dans *Instance* sur chaque point, avec *Rotation* et *Scale* par point (des [[champs-fields|champs]]). **Translate**, **Rotate** et **Scale Instances** modifient ensuite les copies sans les réaliser. **Realize Instances** les transforme en vraie géométrie.
+
+<NodeTree
+  nodes={[
+    { id: 'grid', titre: 'Grid', categorie: 'geometrie', col: 0, sorties: ['Mesh:geometrie'] },
+    { id: 'pts', titre: 'Mesh to Points', categorie: 'geometrie', col: 1, entrees: ['Mesh:geometrie'], sorties: ['Points:geometrie'] },
+    { id: 'ico', titre: 'Ico Sphere', categorie: 'geometrie', col: 1, sorties: ['Mesh:geometrie'] },
+    { id: 'inst', titre: 'Instance on Points', categorie: 'geometrie', col: 2, entrees: ['Points:geometrie', 'Instance:geometrie', 'Rotation:rotation', 'Scale:vecteur'], sorties: ['Instances:geometrie'] },
+    { id: 'real', titre: 'Realize Instances', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['grid.Mesh > pts.Mesh', 'pts.Points > inst.Points', 'ico.Mesh > inst.Instance', 'inst.Instances > real.Geometry']}
+  legende="Le module reproduit cet arbre. Sans Realize Instances, la sphère n'existe qu'une fois en mémoire."
+/>
+
+Les nodes qui travaillent sur des sommets (Set Position, Subdivide, Extrude…) n'entrent pas dans les instances : appliqués à une géométrie d'instances, ils ne voient que leurs **origines**. Le Spreadsheet le montre : le domaine *Instance* a une ligne par copie et une colonne de transformation, rien de plus. Pour un objet ou une collection de la scène, **Object Info** et **Collection Info** (avec *As Instance*) donnent directement des instances.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Instanced Static Mesh · PCG">
+
+**Instanced Static Mesh** (ISM) et sa version hiérarchique **HISM**, utilisée par le foliage, dessinent un même mesh à de nombreux endroits en un seul appel. Le **Static Mesh Spawner** de PCG produit des instances de la même façon. Dans le matériau, **PerInstanceRandom** et **Custom Primitive Data** donnent une valeur par instance, voir [[parametres-instances-materiaux]]. Fusionner les copies (Merge Actors) revient à les réaliser : un seul mesh, mais bien plus lourd.
+
+</Logiciel>
+<Logiciel id="code">
+
+Dans three.js, `InstancedMesh` est exactement une instance au sens de Blender : une géométrie, et une matrice par copie.
+
+```typescript
+import { InstancedMesh, IcosahedronGeometry, MeshStandardMaterial, Object3D } from 'three'
+
+const copies = new InstancedMesh(new IcosahedronGeometry(0.1, 3), new MeshStandardMaterial(), 400)
+const o = new Object3D()
+for (let i = 0; i < 400; i++) {
+  o.position.set((i % 20) * 0.3, Math.floor(i / 20) * 0.3, 0)
+  o.updateMatrix()
+  copies.setMatrixAt(i, o.matrix)   // 64 octets par copie, la géométrie n'est pas copiée
+}
+```
+
+En Python, Blender expose les instances évaluées par le depsgraph :
+
+```python
+import bpy
+
+deps = bpy.context.evaluated_depsgraph_get()
+for inst in deps.object_instances:
+    if inst.is_instance:
+        print(inst.object.name, inst.matrix_world.translation)
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Une forêt légère
+
+Distribute Points on Faces, puis Instance on Points avec une Collection Info d'arbres. Ne réalise pas : le viewport reste fluide même avec des dizaines de milliers d'arbres. Varie rotation et taille avec [[variation-instances]].
+
+### Déformer chaque copie différemment
+
+Pour qu'un champ de rochers ait chacun sa forme, réalise les instances, puis applique un Set Position avec un bruit : chaque sommet de chaque rocher est maintenant à toi. Réalise le plus tard possible et seulement ce qui en a besoin.
+
+### Garder une info par copie
+
+Avant de réaliser, stocke un ID ou une couleur sur le domaine Instance. Realize Instances la propage à tous les sommets de la copie, et le shader peut la relire avec le node Attribute.
+
+## Pièges courants
+
+- **Set Position ne bouge qu'un point par instance** : appliqué aux instances, il déplace leurs origines, pas leurs sommets. Utilise Translate Instances, ou réalise d'abord si tu veux déformer.
+- **Réaliser par réflexe** : la scène devient lourde pour rien. Le module le montre : même image, mémoire multipliée par le nombre de copies.
+- **Un modificateur après Geometry Nodes n'agit pas** : les modificateurs classiques ne voient pas les instances. Réalise à la fin de l'arbre si un modificateur doit suivre.
+- **Instancier un objet minuscule** : pour un objet de 8 sommets, la matrice d'une instance pèse presque autant que lui. Instancier reste pratique, mais ne fait pas gagner de mémoire.
+
+## Mini-défi
+
+Dans le module, pose **au moins 400** Ico Spheres de **4 subdivisions** ou plus en gardant la scène **sous 100 Ko**. Coche ensuite Realize Instances : combien de fois plus lourde est la scène, pour exactement la même image ?
