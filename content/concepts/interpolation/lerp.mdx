@@ -1,25 +1,180 @@
 ---
 slug: lerp
 titre: "Interpolation linéaire (Mix, Lerp)"
-statut: brouillon
+statut: publie
 domaine: interpolation
 chapitre: interpolation-remapping
 ordre: 1
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
 nodes: [Mix, Mix Color, Mix Shader, LinearInterpolate, Lerp]
+usages: [materiaux, animation, vfx, stylise, terrain]
+nature: fondamental
 resume: "Mélange deux valeurs selon un facteur t entre 0 et 1, la brique de tous les fondus et dégradés."
+description: >
+  L'interpolation linéaire, appelée Mix dans Blender et Lerp ou LinearInterpolate dans Unreal,
+  prend deux valeurs A et B et un facteur t. Avec t à 0 on obtient A, avec t à 1 on obtient B,
+  et entre les deux on glisse en ligne droite de l'un à l'autre : à 0,5, on est pile au milieu.
+  Ça marche avec n'importe quoi qui se compte : un nombre, une position, une couleur, une
+  normale, un vecteur de déplacement. C'est le node le plus utilisé des node trees, parce qu'il
+  sert à mélanger deux matériaux selon un masque, à faire un dégradé entre deux couleurs, à
+  passer d'une texture à une autre, à faire apparaître la mousse dans les creux ou la neige sur
+  le dessus, à fondre deux formes l'une dans l'autre en Geometry Nodes, à faire avancer un objet
+  d'un point à un autre ou à lisser le suivi d'une caméra dans un script. Le facteur vient
+  presque toujours d'un masque : une texture de bruit, un produit scalaire, une hauteur passée
+  dans un Map Range, un attribut peint. À l'écran, on voit une transition régulière, sans
+  accélération : pour qu'elle démarre ou finisse en douceur, on courbe t avant de le donner au
+  Mix, avec un smoothstep ou une courbe d'easing. Si t sort de l'intervalle 0 à 1, le résultat
+  continue tout droit au-delà de A ou de B, sauf si l'option Clamp Factor le bloque. Enfin, les
+  couleurs se mélangent en espace linéaire dans Blender et Unreal, ce qui change l'aspect du
+  milieu du dégradé par rapport à un logiciel de retouche.
 questions:
   - mélanger deux couleurs selon un masque
   - fondu entre deux valeurs
   - passer progressivement d'une texture à une autre
   - interpoler deux positions
   - mélanger deux matériaux avec un facteur
-synonymes: [lerp, mix, linear interpolation, interpolation linéaire, LinearInterpolate, blend]
-effets: [fondu, mélange de matériaux, dégradé entre deux couleurs]
+  - faire un dégradé entre deux couleurs
+  - morphing entre deux formes en geometry nodes
+  - déplacer un objet d'un point A à un point B
+  - à quoi sert le facteur du node mix
+  - lerp dépasse la valeur cible
+synonymes: [lerp, mix, linear interpolation, interpolation linéaire, LinearInterpolate, blend, mélange, fondu, Mathf.Lerp, mix()]
+effets: [fondu, mélange de matériaux, dégradé entre deux couleurs, morphing, transition, déplacement entre deux points]
 prerequis: [node-math-operations]
 suites: []
 alternatives: []
-module: null
-idee_module: "Curseur t entre deux couleurs, deux positions et deux formes"
+module: LerpPlayground
+temps: 10
 ---
+
+## Intuition
+
+Le lerp, c'est un **curseur de fondu** entre deux choses. Tout à gauche, tu as A. Tout à droite, tu as B. Entre les deux, tu glisses en ligne droite de l'un vers l'autre, et le facteur t dit où tu en es : 0,25 veut dire « un quart du chemin parcouru ».
+
+Imagine une table de mixage avec un seul bouton qui fait passer d'une piste à l'autre : c'est exactement ce que fait le node **Mix**. La même idée vaut pour deux couleurs, deux positions, deux formes ou deux matériaux.
+
+## La formule
+
+Avec deux valeurs $\col{rouge}{A}$ et $\col{bleu}{B}$ et un facteur $\col{jaune}{t}$ :
+
+$$
+\operatorname{lerp}(\col{rouge}{A}, \col{bleu}{B}, \col{jaune}{t}) = \col{rouge}{A} + (\col{bleu}{B} - \col{rouge}{A})\,\col{jaune}{t} = (1 - \col{jaune}{t})\,\col{rouge}{A} + \col{jaune}{t}\,\col{bleu}{B}
+$$
+
+La première écriture se lit comme un trajet : on part de $\col{rouge}{A}$ et on avance d'une fraction $\col{jaune}{t}$ du chemin $\col{bleu}{B} - \col{rouge}{A}$. La seconde se lit comme un dosage : $\col{jaune}{t}$ de B et le reste, $1 - \col{jaune}{t}$, de A. Pour un vecteur ou une couleur, le calcul se fait sur chaque composante séparément (x, y, z ou rouge, vert, bleu).
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Utilities › Mix">
+
+Le node **Mix** a un menu *Data Type* : Float, Vector, Color ou Rotation. Le socket du haut, **Factor**, est le t ; **A** sort quand Factor vaut 0, **B** quand il vaut 1. En mode Vector, *Uniform* utilise un seul facteur, *Non-Uniform* un facteur par axe.
+
+Exemple : faire fondre n'importe quel maillage vers une sphère. B est la position normalisée puis multipliée par un rayon, et Factor dose le morphing, comme dans le module.
+
+<NodeTree
+  nodes={[
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'norm', titre: 'Vector Math (Normalize)', categorie: 'vecteur', col: 1, entrees: ['Vector:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'fac', titre: 'Value', categorie: 'entree', col: 1, sorties: ['Value:float'] },
+    { id: 'mix', titre: 'Mix (Vector)', categorie: 'convertisseur', col: 2, entrees: ['Factor:float', 'A:vecteur', 'B:vecteur'], sorties: ['Result:vecteur'] },
+    { id: 'set', titre: 'Set Position', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Position:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['pos.Position > norm.Vector', 'pos.Position > mix.A', 'norm.Vector > mix.B', 'fac.Value > mix.Factor', 'mix.Result > set.Position']}
+  legende="Factor à 0 : le maillage d'origine. À 1 : une sphère de rayon 1. Ajoute un Vector Math › Scale après Normalize pour changer le rayon."
+/>
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Converter › Mix (Color) · Shader › Mix Shader">
+
+Le même node **Mix** existe dans le Shader Editor. En *Color*, il propose aussi des modes de fusion (Multiply, Screen, Overlay…) : seul le mode **Mix** est un lerp pur, les autres sont décrits dans [[modes-fusion]]. Pour mélanger deux matériaux complets, on utilise **Mix Shader**, dont l'entrée **Fac** joue le rôle de t.
+
+<NodeTree
+  nodes={[
+    { id: 'bruit', titre: 'Noise Texture', categorie: 'texture', col: 0, entrees: ['Vector:vecteur'], sorties: ['Fac:float', 'Color:couleur'] },
+    { id: 'ramp', titre: 'Map Range', categorie: 'convertisseur', col: 1, entrees: ['Value:float'], sorties: ['Result:float'] },
+    { id: 'mix', titre: 'Mix (Color)', categorie: 'couleur', col: 2, entrees: ['Factor:float', 'A:couleur', 'B:couleur'], sorties: ['Result:couleur'] },
+    { id: 'bsdf', titre: 'Principled BSDF', categorie: 'shader', col: 3, entrees: ['Base Color:couleur', 'Roughness:float'], sorties: ['BSDF:shader'] },
+  ]}
+  liens={['bruit.Fac > ramp.Value', 'ramp.Result > mix.Factor', 'mix.Result > bsdf.Base Color']}
+  legende="Le bruit, resserré par un Map Range, sert de masque : roche en A, mousse en B."
+/>
+
+Coche **Clamp Factor** si le facteur peut sortir de 0 à 1 (un bruit étiré, une hauteur brute) : sinon la couleur part au-delà de A ou de B.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="LinearInterpolate (Lerp)">
+
+Le node s'appelle **LinearInterpolate** et s'affiche « Lerp ». Raccourci : maintiens **L** et clique dans le graphe. Ses entrées sont **A**, **B** et **Alpha**, qui est le t. Alpha n'est **pas** écrêté : ajoute un **Saturate** devant si ton masque peut dépasser 1.
+
+Pour mélanger deux matériaux complets, on fait un Lerp par entrée (Base Color, Roughness, Normal…) avec le même Alpha, ou on utilise les **Material Attributes** avec *BlendMaterialAttributes*.
+
+</Logiciel>
+<Logiciel id="code">
+
+En shader, la fonction est intégrée : `mix` en GLSL, `lerp` en HLSL (Unreal, Unity). Aucune des deux n'écrête t.
+
+```glsl
+vec3 roche = vec3(0.35, 0.32, 0.30);
+vec3 mousse = vec3(0.20, 0.45, 0.15);
+float masque = clamp(bruit * 2.0 - 0.5, 0.0, 1.0);
+vec3 couleur = mix(roche, mousse, masque);   // = roche + (mousse - roche) * masque
+```
+
+Dans un script Blender, `mathutils` a un lerp pour les vecteurs :
+
+```python
+from mathutils import Vector
+a = Vector((0, 0, 0))
+b = Vector((4, 2, 0))
+print(a.lerp(b, 0.25))  # Vector((1.0, 0.5, 0.0))
+```
+
+En C++ Unreal et en C# Unity, attention au comportement par défaut :
+
+```cpp
+float Hauteur = FMath::Lerp(Bas, Haut, Alpha);   // Alpha non écrêté
+```
+
+```csharp
+float h = Mathf.Lerp(bas, haut, t);          // t écrêté entre 0 et 1
+float k = Mathf.LerpUnclamped(bas, haut, t); // t libre
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Mélanger deux matériaux selon un masque
+
+Le cas le plus fréquent : roche et mousse, métal propre et rouillé, peau et maquillage. Fabrique un masque en niveaux de gris (bruit, attribut peint, [[produit-scalaire]] avec l'axe du haut pour la neige), resserre-le avec un [[map-range]] ou un [[step-smoothstep|smoothstep]], puis branche-le dans le Factor d'un Mix Color ou d'un Mix Shader. Le masque décide **où**, le Mix décide **quoi**.
+
+### Dégradé en hauteur
+
+Prends la coordonnée Z de la position (Separate XYZ), ramène-la entre 0 et 1 avec un Map Range réglé sur le bas et le haut de l'objet, et utilise-la comme facteur entre deux couleurs. Pour plus de deux couleurs, une [[float-curve-color-ramp|Color Ramp]] enchaîne plusieurs lerps à la suite.
+
+### Morphing et apparition en Geometry Nodes
+
+Mixe la position d'origine avec une position cible (une sphère, le sol, la position d'un autre objet échantillonnée par index) et branche le résultat dans Set Position. Anime le Factor de 0 à 1 et le maillage se transforme. Avec un facteur différent par point, par exemple décalé par une distance ou un bruit, la transformation se propage comme une vague.
+
+### Suivi de caméra lissé dans un script
+
+À chaque image, `position = lerp(position, cible, 0.1)` rapproche la caméra de 10 % de la distance restante : elle ralentit en arrivant. C'est pratique mais dépend de la cadence d'images, voir [[lissage-exponentiel]] pour la version qui tient compte du temps écoulé.
+
+## Pièges courants
+
+- **Facteur hors de 0 à 1** : un bruit ou une hauteur brute donne parfois −0,3 ou 1,4. Le lerp continue alors tout droit au-delà de A ou de B : couleurs saturées ou négatives, points qui dépassent leur cible. Dans Blender, coche *Clamp Factor* ; dans Unreal, ajoute *Saturate* ; dans le code, `clamp(t, 0, 1)`. Essaie le préréglage « Au-delà de B » du module.
+- **A et B inversés** : Factor à 0 donne **A**, l'entrée du haut. Si ton masque met la neige partout sauf sur le dessus, échange A et B, ou passe le facteur dans `1 - t`.
+- **Le milieu du dégradé paraît différent** : Blender et Unreal mélangent les couleurs en espace linéaire, pas dans les valeurs sRGB qu'affiche un sélecteur de couleur. Entre un rouge et un vert, le milieu est plus clair qu'attendu dans Photoshop. Compare les deux modes dans le module, et lis [[espaces-colorimetriques]].
+- **Une transition trop mécanique** : le lerp avance à vitesse constante. Pour un départ ou une arrivée en douceur, courbe t avant le Mix avec un [[step-smoothstep|smoothstep]] ou une [[easing|fonction d'easing]].
+- **Directions et rotations qui rétrécissent** : le lerp de deux vecteurs unitaires passe par l'intérieur du cercle, et son résultat est plus court que 1 au milieu. Renormalise une normale mélangée, et utilise le [[slerp]] pour interpoler des rotations.
+
+<Encadre type="astuce">
+Pour retrouver le t qui correspond à une valeur donnée entre A et B, c'est l'opération inverse : l'[[inverse-lerp]]. Lerp et inverse lerp enchaînés, c'est exactement le node Map Range.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, décoche **Clamp Factor** puis pousse t jusqu'à placer le point au-delà de B, à la moitié de la longueur du segment en plus. Quelle valeur de t faut-il, et que devient la couleur ? Essaie ensuite t = −0,5 : de quel côté part le point ?

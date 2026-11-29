@@ -1,25 +1,170 @@
 ---
 slug: step-smoothstep
 titre: "Step et smoothstep"
-statut: brouillon
+statut: publie
 domaine: fonctions
 chapitre: operations-math
 ordre: 4
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Map Range > Smooth Step, Math > Greater Than, Step, SmoothStep]
+nodes: [Map Range > Smooth Step, Map Range > Smoother Step, Math > Greater Than, Compare, Step, SmoothStep]
+usages: [materiaux, terrain, scatter, vfx, stylise]
+nature: fondamental
 resume: "Step coupe net à un seuil, smoothstep fait la même transition en douceur entre deux bornes."
+description: >
+  Step et smoothstep transforment une valeur quelconque en masque, c'est-à-dire en nombre entre 0 et 1
+  qui dit où appliquer un effet. Step pose un seuil : tout ce qui est en dessous devient noir, tout ce qui
+  est au-dessus devient blanc, sans demi-mesure. Smoothstep prend deux bornes au lieu d'une : avant la
+  première, le résultat vaut 0, après la seconde il vaut 1, et entre les deux il monte en courbe douce en
+  forme de S, sans cassure aux extrémités. L'écart entre les deux bornes règle donc la netteté du bord :
+  très serré, on obtient une limite franche mais propre ; très large, un fondu progressif. En inversant
+  les bornes, le masque s'inverse. C'est l'outil de base pour découper un bruit en taches, faire tomber la
+  neige seulement sur le dessus d'un rocher, tracer un anneau d'onde de choc, poser des paliers d'ombrage
+  toon ou limiter un scatter à une plage d'altitude. Dans Blender, on le trouve dans le node Map Range en
+  mode Smooth Step, en Geometry Nodes comme dans le Shader Editor, et le seuil net dans Math en mode
+  Greater Than ou dans Compare. Dans Unreal, les nodes s'appellent Step et SmoothStep. En code, GLSL et
+  HLSL ont les fonctions step et smoothstep intégrées. Le module montre la courbe, la droite linéaire de
+  comparaison et le masque obtenu sur un dégradé et sur un disque.
 questions:
   - couper un dégradé à une valeur
   - bord adouci d'un masque
   - transition progressive entre deux zones
   - rendre un masque net
   - contrôler la largeur d'un fondu
-synonymes: [step, smoothstep, seuil, threshold, transition douce, smooth step]
-effets: [masques nets ou doux, contours, transition]
+  - rendre les taches d'un bruit plus nettes
+  - différence entre step et smoothstep
+  - map range smooth step à quoi ça sert
+  - inverser un masque de transition
+  - bord crénelé quand je coupe un masque
+synonymes: [step, smoothstep, seuil, threshold, transition douce, smooth step, smootherstep, greater than, hermite]
+effets: [masques nets ou doux, contours, transition, neige sur le dessus, anneau d'onde de choc, paliers toon]
 prerequis: [abs-min-max-clamp]
 suites: []
-alternatives: []
-module: null
-idee_module: "Seuil et largeur de transition réglables sur un masque"
+alternatives: [float-curve-color-ramp]
+module: StepSmoothstepPlayground
+temps: 8
 ---
+
+## Intuition
+
+Imagine une porte. **Step**, c'est un interrupteur : en dessous du seuil la lumière est éteinte, au-dessus elle est allumée, rien entre les deux. **Smoothstep**, c'est un variateur qu'on tourne entre deux crans : avant le premier cran c'est noir, après le second c'est plein feu, et entre les deux la lumière monte en douceur, en démarrant et en finissant lentement.
+
+Les deux transforment n'importe quelle valeur (une hauteur, un bruit, une distance, un [[produit-scalaire]]) en masque entre 0 et 1. La seule différence est la largeur de la zone de passage : nulle pour step, réglable pour smoothstep.
+
+## La formule
+
+Step compare $x$ à un seuil $\col{orange}{e_0}$ :
+
+$$
+\operatorname{step}(\col{orange}{e_0}, x) = \begin{cases} 0 & \text{si } x < \col{orange}{e_0} \\ 1 & \text{sinon} \end{cases}
+$$
+
+Smoothstep ramène d'abord $x$ entre 0 et 1 par rapport aux deux bornes $\col{orange}{e_0}$ et $\col{violet}{e_1}$ (c'est un [[inverse-lerp]] écrêté), puis le fait passer dans une petite courbe en S :
+
+$$
+t = \operatorname{clamp}\!\left(\frac{x - \col{orange}{e_0}}{\col{violet}{e_1} - \col{orange}{e_0}},\ 0,\ 1\right)
+\qquad
+\operatorname{smoothstep}(\col{orange}{e_0}, \col{violet}{e_1}, x) = 3t^2 - 2t^3
+$$
+
+La courbe $3t^2 - 2t^3$ part à plat en 0 et arrive à plat en 1 : sa pente vaut zéro aux deux bornes, c'est pour ça que la transition ne marque aucune cassure. Sans cette courbe, il reste la droite $t$, la version **linéaire** du Map Range. Sa cousine **smootherstep**, $6t^5 - 15t^4 + 10t^3$, est encore plus plate aux extrémités.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Map Range › Smooth Step">
+
+Ajoute un node **Map Range** et passe son interpolation sur *Smooth Step*. **From Min** et **From Max** sont les deux bornes $\col{orange}{e_0}$ et $\col{violet}{e_1}$ ; laisse To Min à 0 et To Max à 1 pour obtenir un masque. Ici, la hauteur des points devient un poids entre 0 et 1, utilisé comme densité de scatter : rien en bas, plein en haut.
+
+<NodeTree
+  nodes={[
+    { id: 'p', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 's', titre: 'Separate XYZ', categorie: 'convertisseur', col: 1, entrees: ['Vector:vecteur'], sorties: ['X', 'Y', 'Z'] },
+    { id: 'm', titre: 'Map Range (Smooth Step)', categorie: 'convertisseur', col: 2, entrees: ['Value', 'From Min', 'From Max', 'To Min', 'To Max'], sorties: ['Result'] },
+    { id: 'd', titre: 'Distribute Points on Faces', categorie: 'geometrie', col: 3, entrees: ['Mesh:geometrie', 'Density'], sorties: ['Points:geometrie'] },
+  ]}
+  liens={['p.Position > s.Vector', 's.Z > m.Value', 'm.Result > d.Density']}
+  legende="From Min et From Max : l'altitude où la végétation commence et celle où elle est pleine."
+/>
+
+Pour un seuil net qui sert de **sélection** (un booléen), utilise plutôt **Compare** en mode *Greater Than* : sa sortie se branche directement dans une entrée Selection.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Map Range › Smooth Step">
+
+Même node **Map Range** en mode *Smooth Step* (ou *Smoother Step*). Pour un seuil net, prends **Math** en mode *Greater Than* : il renvoie 1 quand la valeur dépasse Threshold.
+
+<NodeTree
+  nodes={[
+    { id: 'n', titre: 'Noise Texture', categorie: 'texture', col: 0, entrees: ['Vector:vecteur', 'Scale'], sorties: ['Fac', 'Color:couleur'] },
+    { id: 'm', titre: 'Map Range (Smooth Step)', categorie: 'convertisseur', col: 1, entrees: ['Value', 'From Min', 'From Max', 'To Min', 'To Max'], sorties: ['Result'] },
+    { id: 'x', titre: 'Mix (Color)', categorie: 'couleur', col: 2, entrees: ['Factor', 'A:couleur', 'B:couleur'], sorties: ['Result:couleur'] },
+  ]}
+  liens={['n.Fac > m.Value', 'm.Result > x.Factor']}
+  legende="From Min 0,48 et From Max 0,52 : des taches nettes au bord propre. Écarte les deux pour un fondu."
+/>
+
+Le **Color Ramp** fait la même chose à la souris : deux curseurs noir et blanc en interpolation *Ease* donnent presque un smoothstep, en *Constant* un step.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="SmoothStep">
+
+Le node **SmoothStep** prend **Min**, **Max** et **Value**, qui jouent les rôles de $\col{orange}{e_0}$, $\col{violet}{e_1}$ et $x$. Le node **Step** renvoie 1 quand **X** est supérieur ou égal à **Y** : Y est le seuil. Branche la sortie dans l'**Alpha** d'un **Lerp** pour mélanger deux couleurs ou deux textures.
+
+Pour régler les bornes depuis une instance de matériau, relie Min et Max à deux **Scalar Parameter**.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+float h = noise(uv * 4.0);
+float taches = smoothstep(0.48, 0.52, h);   // bord net mais propre
+float seuil  = step(0.5, h);                // bord dur, crénelé
+vec3 couleur = mix(roche, mousse, taches);
+```
+
+```hlsl
+// Custom node Unreal ou shader HLSL : mêmes noms, même ordre.
+float masque = smoothstep(Min, Max, Value);
+```
+
+```python
+def smoothstep(e0, e1, x):
+    t = min(max((x - e0) / (e1 - e0), 0.0), 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+print(smoothstep(0.3, 0.7, 0.5))  # 0.5
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Taches de mousse à bord net
+
+Passe un bruit dans un smoothstep aux bornes serrées, par exemple 0,48 et 0,52 : le bruit flou devient des taches franches dont le bord reste lisse. Décale les deux bornes ensemble pour changer la **quantité** de mousse, écarte-les pour changer la **douceur** du bord. Le masque obtenu pilote le facteur d'un Mix ou d'un Lerp, voir [[masques]].
+
+### Neige seulement sur le dessus
+
+Le [[produit-scalaire]] entre la normale et l'axe du haut vaut 1 sur les faces tournées vers le ciel et 0 sur les flancs. Un smoothstep entre 0,6 et 0,8 transforme ce dégradé en limite de neige nette, sans marches. Ajouter un peu de bruit à l'entrée avant le smoothstep rend la limite irrégulière et naturelle.
+
+### Anneau d'onde de choc
+
+Avec $d$ la distance au centre, `smoothstep(r - w, r, d) - smoothstep(r, r + w, d)` donne un anneau de rayon $r$ et d'épaisseur $w$ : le premier smoothstep allume tout ce qui est au-delà du bord intérieur, le second éteint tout ce qui est au-delà du bord extérieur. Anime $r$ avec le temps et tu as l'onde de choc d'une explosion ou d'un impact. La même soustraction sur une hauteur trace une ligne de niveau.
+
+## Pièges courants
+
+- **Step crénelé** : un seuil net tombe entre deux pixels et laisse des marches en escalier, surtout de loin. Remplace-le par un smoothstep très étroit dont la largeur suit la taille du pixel, `smoothstep(e - w, e + w, x)` avec `w = fwidth(x)` (voir [[derivees-pente]]). C'est aussi ce qui garde propres les paliers du [[toon-shading]].
+- **Bornes inversées en GLSL** : la norme GLSL dit que le résultat est indéfini si $\col{orange}{e_0} \geq \col{violet}{e_1}$. Ça marche souvent, mais pas partout. Pour un masque inversé, écris `1.0 - smoothstep(e0, e1, x)`. Le Map Range de Blender gère lui-même les bornes inversées.
+- **Bornes égales** : la division par $\col{violet}{e_1} - \col{orange}{e_0}$ devient une division par zéro. Garde toujours un petit écart, ou utilise step.
+- **Ordre des arguments de step** : `step(seuil, x)`, le seuil d'abord. Écrire `step(x, 0.5)` donne le masque inverse, ce qui passe facilement inaperçu.
+- **Unity** : `Mathf.SmoothStep(from, to, t)` n'est pas le même calcul, c'est une interpolation entre deux valeurs. L'équivalent du smoothstep des shaders est `math.smoothstep` (Unity.Mathematics) ou `smoothstep` en HLSL.
+
+<Encadre type="astuce">
+Smoothstep écrête : au-delà des bornes, le résultat reste collé à 0 ou à 1. Si ton masque doit continuer à monter après la seconde borne, c'est un Map Range linéaire sans Clamp qu'il te faut, voir [[map-range]].
+</Encadre>
+
+## Mini-défi
+
+Dans le module, choisis **Smoothstep** et obtiens un masque **inversé**, blanc à gauche et noir à droite, dont toute la transition tient entre 0,2 et 0,5. Regarde ensuite le disque : dans quel sens faut-il déplacer les bornes pour que son bord devienne plus flou ?
