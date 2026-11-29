@@ -195,7 +195,7 @@ export function Choix<T extends string>({
             role="radio"
             aria-checked={o.valeur === valeur}
             onClick={() => onChange(o.valeur)}
-            className={`min-w-0 flex-1 rounded-md px-2 py-1 text-xs whitespace-nowrap ${o.valeur === valeur ? 'bg-surface-2 text-texte' : 'text-doux hover:text-texte'}`}
+            className={`min-w-fit flex-1 rounded-md px-2 py-1 text-xs whitespace-nowrap ${o.valeur === valeur ? 'bg-surface-2 text-texte' : 'text-doux hover:text-texte'}`}
           >
             {o.libelle}
           </button>

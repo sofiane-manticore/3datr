@@ -16,6 +16,8 @@ export interface ColonneAttribut {
   nom: string
   valeurs: (number | Vec3)[]
   couleur?: CouleurVariable
+  /** Chiffres après la virgule (3 par défaut, 0 pour un index ou un ID). */
+  decimales?: number
 }
 
 const HAUTEUR_LIGNE = 26
@@ -73,8 +75,8 @@ export function TableurAttributs({
 
   const cols = colonnes.flatMap((c) =>
     typeof c.valeurs[0] === 'number'
-      ? [{ sous: '', lire: (i: number) => c.valeurs[i] as number, couleur: c.couleur }]
-      : (['x', 'y', 'z'] as const).map((a, k) => ({ sous: a, lire: (i: number) => (c.valeurs[i] as Vec3)[k], couleur: c.couleur })),
+      ? [{ sous: '', lire: (i: number) => c.valeurs[i] as number, couleur: c.couleur, decimales: c.decimales ?? 3 }]
+      : (['x', 'y', 'z'] as const).map((a, k) => ({ sous: a, lire: (i: number) => (c.valeurs[i] as Vec3)[k], couleur: c.couleur, decimales: c.decimales ?? 3 })),
   )
 
   return (
@@ -150,7 +152,7 @@ export function TableurAttributs({
                   </div>
                   {cols.map((c, k) => (
                     <div key={k} role="cell" className="w-[4.5rem] shrink-0 px-2 py-1 text-right">
-                      {formater(c.lire(i), 3)}
+                      {formater(c.lire(i), c.decimales)}
                     </div>
                   ))}
                 </div>
