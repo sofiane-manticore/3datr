@@ -1,25 +1,185 @@
 ---
 slug: produit-vectoriel
 titre: "Produit vectoriel (Cross Product)"
-statut: brouillon
+statut: publie
 domaine: vecteurs
 chapitre: operations-vectorielles
 ordre: 3
 niveau: moyen
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Vector Math > Cross Product, Cross]
+nodes: [Vector Math > Cross Product, Cross, CrossProduct]
+usages: [materiaux, scatter, hard-surface, animation, vfx]
+nature: fondamental
 resume: "Donne un vecteur perpendiculaire à deux autres, utile pour construire un repère ou trouver un axe de rotation."
+description: >
+  Le produit vectoriel prend deux directions et en fabrique une troisième, perpendiculaire aux deux.
+  Pose deux flèches sur une table : le produit vectoriel est le crayon planté droit dans la table,
+  à angle droit avec chacune. Son sens dépend de l'ordre : a × b et b × a pointent à l'opposé
+  l'un de l'autre, et la règle de la main droite dit lequel monte. Sa longueur, elle, mesure l'aire
+  du parallélogramme formé par les deux flèches : nulle quand elles sont alignées, maximale quand
+  elles sont à angle droit. C'est l'outil qu'on utilise sans le voir dans beaucoup de techniques 3D.
+  Il calcule la normale d'un triangle à partir de deux de ses côtés, ce qui donne l'ombrage d'un
+  maillage. Il complète un repère local : avec la tangente et la normale d'une courbe, il donne la
+  binormale, troisième axe qui oriente les instances, les rubans et les tubes le long d'un chemin.
+  Il fournit l'axe de rotation qui fait passer une direction à une autre, base de l'alignement
+  d'objets sur une surface. Il dit enfin si une cible est à gauche ou à droite d'un personnage,
+  selon le signe d'une de ses composantes. Dans Blender, c'est le mode Cross Product du node Vector
+  Math, en Geometry Nodes comme dans le Shader Editor. Dans Unreal, c'est le node Cross du Material
+  Editor, et cross() en HLSL comme en GLSL. On le combine presque toujours avec la normalisation,
+  car sa longueur change avec l'angle et la taille des vecteurs d'entrée.
 questions:
   - trouver une direction perpendiculaire à deux autres
   - calculer la normale d'un triangle
   - axe de rotation entre deux directions
   - construire la tangente et la binormale
   - savoir si un point est à gauche ou à droite
-synonymes: [cross product, cross, produit en croix, perpendiculaire, CrossProduct]
-effets: [repère local, normale de face, orientation latérale]
+  - orienter des instances le long d'une courbe
+  - aire d'un triangle à partir de ses sommets
+  - ma normale est inversée après un cross
+synonymes: [cross product, cross, produit en croix, perpendiculaire, CrossProduct, binormale, règle de la main droite]
+effets: [repère local, normale de face, orientation latérale, binormale, axe de rotation]
 prerequis: [produit-scalaire]
 suites: []
 alternatives: []
-module: null
+module: CrossProductPlayground
 idee_module: "Deux flèches en 3D, la perpendiculaire qui en sort, l'aire du parallélogramme, inversion de l'ordre"
+temps: 12
 ---
+
+## Intuition
+
+Pose deux flèches à plat sur une table, partant du même point. Le produit vectoriel est **le crayon planté droit dans la table** : il est à angle droit avec les deux flèches à la fois. Il répond à la question « quelle direction est perpendiculaire à ces deux-là ? ».
+
+Deux détails font toute sa personnalité. **L'ordre compte** : échanger les flèches retourne le crayon, qui plonge sous la table au lieu d'en sortir. Et **sa longueur est une aire** : celle du parallélogramme dessiné par les deux flèches. Deux flèches alignées ne dessinent rien, le crayon disparaît ; deux flèches à angle droit donnent le plus grand crayon possible.
+
+Là où le [[produit-scalaire]] répond par un nombre (« à quel point vont-elles dans le même sens ? »), le produit vectoriel répond par une nouvelle direction.
+
+## La formule
+
+Avec $\col{rouge}{\vec a}$ et $\col{bleu}{\vec b}$, chaque composante du résultat se calcule avec les deux **autres** axes :
+
+$$
+\col{rouge}{\vec a} \times \col{bleu}{\vec b} =
+\begin{pmatrix}
+\col{rouge}{a_y}\,\col{bleu}{b_z} - \col{rouge}{a_z}\,\col{bleu}{b_y} \\
+\col{rouge}{a_z}\,\col{bleu}{b_x} - \col{rouge}{a_x}\,\col{bleu}{b_z} \\
+\col{rouge}{a_x}\,\col{bleu}{b_y} - \col{rouge}{a_y}\,\col{bleu}{b_x}
+\end{pmatrix}
+$$
+
+Pour retenir l'ordre : la composante $x$ utilise $y$ et $z$, la composante $y$ utilise $z$ et $x$, la composante $z$ utilise $x$ et $y$. On tourne en rond dans l'ordre x → y → z → x.
+
+Sa longueur vaut
+
+$$
+\lVert \col{rouge}{\vec a} \times \col{bleu}{\vec b} \rVert = \lVert\col{rouge}{\vec a}\rVert\,\lVert\col{bleu}{\vec b}\rVert\,\sin\col{violet}{\theta}
+$$
+
+où $\col{violet}{\theta}$ est l'angle entre les deux flèches. Et inverser l'ordre change le signe : $\col{bleu}{\vec b} \times \col{rouge}{\vec a} = -\,(\col{rouge}{\vec a} \times \col{bleu}{\vec b})$.
+
+<Encadre type="info" titre="La règle de la main droite">
+Main droite ouverte, l'index suit $\col{rouge}{\vec a}$, le majeur se replie vers $\col{bleu}{\vec b}$ : le pouce donne le sens de $\col{rouge}{\vec a} \times \col{bleu}{\vec b}$. Exemple qui sert tout le temps : $X \times Y = Z$.
+</Encadre>
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Vector Math › Cross Product">
+
+Ajoute un node **Vector Math** et passe-le en mode *Cross Product*. Exemple classique sur une courbe : la tangente (le sens de la courbe) croisée avec la normale donne la **binormale**, le troisième axe du repère. On la stocke pour orienter des instances ou des rubans.
+
+<NodeTree
+  nodes={[
+    { id: 't', titre: 'Curve Tangent', categorie: 'entree', col: 0, sorties: ['Tangent:vecteur'] },
+    { id: 'n', titre: 'Normal', categorie: 'entree', col: 0, sorties: ['Normal:vecteur'] },
+    { id: 'x', titre: 'Vector Math', categorie: 'vecteur', col: 1, entrees: ['A:vecteur', 'B:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'nz', titre: 'Vector Math', categorie: 'vecteur', col: 2, entrees: ['Vector:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'out', titre: 'Store Named Attribute', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Value:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['t.Tangent > x.A', 'n.Normal > x.B', 'x.Vector > nz.Vector', 'nz.Vector > out.Value']}
+  legende="Le premier Vector Math est en Cross Product, le second en Normalize. L'attribut s'appelle par exemple « binormale »."
+/>
+
+Le node **Align Rotation to Vector** fait souvent ce calcul pour toi en interne, mais quand l'orientation part de travers, refaire le repère à la main avec Cross Product est le moyen le plus sûr de comprendre.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Vector Math › Cross Product">
+
+Même node dans le Shader Editor. Avec **Geometry › Normal** et **Tangent** en entrées, le résultat est la bitangente : utile pour un reflet anisotrope fait main ou pour décaler un motif perpendiculairement aux fibres d'un matériau.
+
+<NodeTree
+  nodes={[
+    { id: 'g', titre: 'Geometry', categorie: 'entree', col: 0, sorties: ['Normal:vecteur'] },
+    { id: 't', titre: 'Tangent', categorie: 'entree', col: 0, sorties: ['Tangent:vecteur'] },
+    { id: 'x', titre: 'Vector Math', categorie: 'vecteur', col: 1, entrees: ['A:vecteur', 'B:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'o', titre: 'Material Output', categorie: 'sortie', col: 2, entrees: ['Surface:shader'] },
+  ]}
+  liens={['g.Normal > x.A', 't.Tangent > x.B']}
+  legende="Branche la sortie dans un Emission pour voir la bitangente en couleur pendant les essais."
+/>
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Cross">
+
+Dans le Material Editor, le node s'appelle **Cross** (on le trouve en tapant *CrossProduct*). Entrées A et B, sortie Vector3.
+
+<Encadre type="attention" titre="Unreal est en main gauche">
+Unreal utilise un repère main gauche (X devant, Y à droite, Z en haut), Blender un repère main droite. La formule est identique, mais à l'écran le résultat suit la règle de la main **gauche**. Une binormale copiée depuis Blender peut donc pointer du mauvais côté : inverse l'ordre de A et B ou multiplie par −1.
+</Encadre>
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+// Normale d'un triangle ABC (sens antihoraire vu de face)
+vec3 n = normalize(cross(B - A, C - A));
+```
+
+```hlsl
+// Custom node HLSL dans Unreal : même fonction
+float3 binormale = normalize(cross(Normal, Tangent));
+```
+
+```python
+from mathutils import Vector
+a = Vector((1, 0, 0))
+b = Vector((0, 1, 0))
+print(a.cross(b))  # Vector((0, 0, 1)) : X × Y = Z
+print(b.cross(a))  # Vector((0, 0, -1)) : l'ordre retourne le résultat
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Normale d'un triangle
+
+Prends deux côtés qui partent du même sommet, $B - A$ et $C - A$, et croise-les. Le résultat est perpendiculaire à la face : c'est sa [[normales-faces-sommets|normale]], une fois [[normalisation|normalisée]]. Bonus : la moitié de sa longueur avant normalisation est l'aire du triangle, pratique pour répartir des points proportionnellement à la taille des faces.
+
+### Repère local le long d'une courbe
+
+Une courbe donne sa tangente ; il faut deux autres axes pour orienter une instance sans qu'elle tourne au hasard. Croise la tangente avec une direction de référence (souvent le haut, $Z$) pour obtenir un axe latéral, puis croise à nouveau la tangente avec cet axe pour retrouver un « haut » vraiment perpendiculaire. Trois axes à angle droit, c'est une [[base-orthonormee]], et c'est ce que fait un [[repere-courbe]].
+
+### Axe de rotation entre deux directions
+
+Pour tourner une flèche $\vec a$ jusqu'à $\vec b$, l'axe est $\vec a \times \vec b$ (normalisé) et l'angle est $\arccos(\vec a \cdot \vec b)$ avec des vecteurs normalisés. C'est exactement ce qu'il faut à une [[rotation-axe-angle|rotation axe-angle]], et c'est le cœur d'un [[aligner-sur-vecteur|alignement sur la normale]].
+
+### Gauche ou droite ?
+
+Croise la direction du regard d'un personnage avec la direction vers une cible, puis regarde la composante verticale du résultat : positive d'un côté, négative de l'autre, proche de 0 si la cible est droit devant ou derrière. Pas de trigonométrie, un seul signe à lire.
+
+## Pièges courants
+
+- **Vecteurs alignés** : si les deux entrées sont parallèles (ou l'une nulle), le résultat est $(0, 0, 0)$ et le normaliser donne n'importe quoi. Cas typique : croiser une tangente verticale avec l'axe $Z$. Prévois une direction de secours quand la longueur est presque nulle.
+- **L'ordre des entrées** : $A \times B$ et $B \times A$ sont opposés. Une normale qui pointe vers l'intérieur, une instance retournée, un ruban vu de dos : essaie d'abord d'échanger A et B.
+- **Oublier de normaliser** : la longueur du résultat dépend de l'angle et de la taille des entrées. Si tu t'en sers comme direction, passe-le dans *Normalize*.
+- **Main droite et main gauche** : Blender et Unreal n'ont pas la même convention. Un même calcul peut donner un côté différent à l'écran, voir l'onglet Unreal.
+
+<Encadre type="astuce">
+Un produit vectoriel ne fonctionne qu'en 3D. En 2D, on garde seulement la composante $z$ : $a_x b_y - a_y b_x$, un nombre dont le signe dit si $\vec b$ est à gauche ou à droite de $\vec a$.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, sans cocher « Inverser l’ordre », garde $\col{rouge}{\vec a}$ sur l’axe X et déplace les flèches pour que la flèche verte pointe **vers le bas** ($-Z$) avec une aire d’au moins 1. Deux chemins y mènent : bouger $\col{bleu}{\vec b}$, ou retourner $\col{rouge}{\vec a}$. Trouve les deux.
