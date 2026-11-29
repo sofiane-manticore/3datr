@@ -1,25 +1,151 @@
 ---
 slug: normalisation
 titre: "Normaliser un vecteur"
-statut: brouillon
+statut: publie
 domaine: vecteurs
 chapitre: bases-vecteurs
 ordre: 5
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Vector Math > Normalize, Normalize, SafeNormalize]
+nodes: [Vector Math > Normalize, Normalize, SafeNormalize, normalize, normalized]
+usages: [materiaux, stylise, vfx, scatter, animation]
+nature: fondamental
 resume: "Normaliser un vecteur le ramène à une longueur de 1 en gardant sa direction, indispensable avant un produit scalaire."
+description: >
+  Normaliser, c'est garder la direction d'un vecteur et jeter sa longueur. Quelle que soit la
+  flèche de départ, longue, courte ou minuscule, le résultat pointe exactement du même côté mais
+  mesure toujours 1. On l'appelle vecteur unitaire, ou vecteur normé. Visuellement, toutes les
+  directions normalisées finissent posées sur une sphère de rayon 1 centrée sur l'origine. Pour
+  l'obtenir, on mesure la longueur du vecteur puis on divise chacune de ses composantes par cette
+  longueur. Dans Blender, c'est le mode Normalize du node Vector Math, en Geometry Nodes comme dans
+  le Shader Editor ; dans Unreal, le node Normalize du Material Editor ; en code, la fonction
+  normalize en GLSL et HLSL ou la méthode normalized de mathutils en Python. On normalise
+  presque toujours avant un produit scalaire, pour que le résultat reste entre moins un et un et
+  se lise comme un cosinus : sinon l'éclairage, les masques de neige sur le dessus ou les effets de
+  liseré changent de force selon la taille de l'objet ou la distance. On normalise aussi une
+  direction calculée entre deux points, pour déplacer ou orienter quelque chose d'une distance
+  choisie, et les normales après une interpolation ou une normal map, qui ne sont plus tout à fait
+  de longueur un. Un cas demande de l'attention : le vecteur nul n'a pas de direction, et le
+  diviser par zéro donne des pixels noirs ou des valeurs invalides, d'où les versions dites safe
+  qui renvoient zéro à la place.
 questions:
   - garder seulement la direction d'un vecteur
   - pourquoi mon dot product dépasse 1
   - rendre un vecteur de longueur 1
   - ma direction change de force selon la distance
   - vecteur unitaire
-synonymes: [normalize, vecteur unitaire, unit vector, vecteur normé, safe normalize]
-effets: [direction pure, éclairage correct]
+  - transformer un cube en sphère en geometry nodes
+  - pixels noirs après normalize dans mon shader
+  - déplacer des points d'une distance fixe vers une cible
+synonymes: [normalize, normaliser, vecteur unitaire, unit vector, vecteur normé, safe normalize, direction unitaire]
+effets: [direction pure, éclairage correct, cube en sphère, spherify, déplacement à distance fixe]
 prerequis: [longueur-distance, multiplication-scalaire]
 suites: []
 alternatives: []
-module: null
+module: NormalisationPlayground
 idee_module: "Flèche de longueur libre et sa version normalisée posée sur la sphère unité"
+temps: 8
 ---
+
+## Intuition
+
+Un vecteur porte deux informations à la fois : **une direction** et **une longueur**. Normaliser, c'est garder la première et ramener la seconde à 1. La flèche pointe toujours du même côté, mais elle a maintenant une taille standard.
+
+Imagine une boussole : peu importe que la ville soit à 2 ou à 200 kilomètres, l'aiguille a toujours la même longueur, seule son orientation compte. Toutes les directions normalisées finissent ainsi posées sur une sphère de rayon 1, la **sphère unité**. C'est cette version « direction pure » qu'attendent le [[produit-scalaire]], l'éclairage et la plupart des nodes d'orientation.
+
+## La formule
+
+On mesure la [[longueur-distance|longueur]] $\col{orange}{\lVert \vec v \rVert}$ du vecteur $\col{rouge}{\vec v}$, puis on divise chaque composante par elle :
+
+$$
+\col{vert}{\hat v} = \frac{\col{rouge}{\vec v}}{\col{orange}{\lVert \vec v \rVert}} = \left( \frac{\col{rouge}{x}}{\col{orange}{L}},\ \frac{\col{rouge}{y}}{\col{orange}{L}},\ \frac{\col{rouge}{z}}{\col{orange}{L}} \right)
+\qquad \text{avec} \qquad
+\col{orange}{L} = \sqrt{\col{rouge}{x}^2 + \col{rouge}{y}^2 + \col{rouge}{z}^2}
+$$
+
+Diviser par $\col{orange}{L}$, c'est une [[multiplication-scalaire]] par $1/\col{orange}{L}$ : la direction ne bouge pas, seule l'échelle change. Le résultat $\col{vert}{\hat v}$ (on lit « v chapeau ») a toujours une longueur de 1. Si $\col{orange}{L} = 0$, la division est impossible : le vecteur nul n'a pas de direction.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Vector Math › Normalize">
+
+Ajoute un node **Vector Math** et passe-le en mode *Normalize*. Il n'a qu'une entrée : le vecteur à normaliser. Exemple classique, transformer un cube subdivisé en sphère : chaque point est normalisé (posé sur la sphère unité), puis multiplié par le rayon voulu.
+
+<NodeTree
+  nodes={[
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'norm', titre: 'Vector Math · Normalize', categorie: 'vecteur', col: 1, entrees: ['Vector:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'scale', titre: 'Vector Math · Scale', categorie: 'vecteur', col: 2, entrees: ['Vector:vecteur', 'Scale:float'], sorties: ['Vector:vecteur'] },
+    { id: 'set', titre: 'Set Position', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Position:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['pos.Position > norm.Vector', 'norm.Vector > scale.Vector', 'scale.Vector > set.Position']}
+  legende="Cube subdivisé en entrée de Set Position, Scale = rayon de la sphère. Mélange avec un Mix pour un « spherify » progressif."
+/>
+
+Bonne nouvelle : dans Blender, Normalize d'un vecteur nul renvoie (0, 0, 0) au lieu de planter.
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Vector Math › Normalize">
+
+Même node **Vector Math › Normalize** dans le Shader Editor. Les sorties **Geometry › Normal** et **Incoming** sont déjà normalisées ; en revanche, une direction que tu calcules toi-même (par exemple `Position − position d'un Empty`) ne l'est pas : normalise-la avant de la brancher dans un **Dot Product**.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Normalize">
+
+Le node s'appelle **Normalize** (cherche « Normalize » dans la palette). Comme Unreal compile en HLSL, un vecteur nul donne des valeurs invalides, souvent visibles comme des pixels noirs ou qui clignotent. Pour une direction qui peut s'annuler, passe par un **Custom** node avec `SafeNormalize(V)` ou ajoute une petite valeur avant de normaliser.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+vec3 dir = cible - position;          // direction brute, longueur = distance
+float dist = length(dir);
+vec3 d = dir / max(dist, 1e-5);       // normalize « sûr » : pas de division par zéro
+float lumiere = max(dot(normalize(normale), d), 0.0);
+```
+
+```hlsl
+// Dans un Custom node Unreal : SafeNormalize renvoie 0 pour un vecteur nul.
+float3 d = SafeNormalize(Cible - Position);
+```
+
+```python
+from mathutils import Vector
+v = Vector((3.0, 0.0, 4.0))
+print(v.length)        # 5.0
+print(v.normalized())  # Vector((0.6, 0.0, 0.8)), v reste inchangé
+v.normalize()          # normalise v sur place
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Transformer un cube en sphère
+
+Dans Geometry Nodes, normalise la **Position** de chaque point d'un cube bien subdivisé, puis multiplie par le rayon : tous les points se posent sur la même sphère. Avec un **Mix** entre la position d'origine et la version normalisée, tu obtiens un curseur « spherify » qui gonfle l'objet petit à petit.
+
+### Déplacer vers une cible d'une distance fixe
+
+Pour faire avancer des points, des instances ou une particule vers une cible, calcule `cible − position`, normalise, puis multiplie par la distance voulue (ou par vitesse × temps). Sans normaliser, les points lointains bondiraient et les points proches ramperaient. Même logique pour orienter une instance avec [[aligner-sur-vecteur|Align Rotation to Vector]].
+
+### Remettre les normales à 1 avant l'éclairage
+
+Après avoir mélangé deux normales, appliqué une [[normal-maps|normal map]] ou interpolé entre sommets, la normale n'est plus exactement de longueur 1. Renormalise-la avant le [[lambert|calcul de Lambert]] ou un [[fresnel]] : sinon l'ombrage est trop clair, trop sombre ou présente des facettes.
+
+## Pièges courants
+
+- **Le vecteur nul** : normaliser (0, 0, 0), c'est diviser par zéro. Blender renvoie zéro, mais GLSL et HLSL donnent des valeurs invalides (NaN) qui se propagent : pixels noirs, objets qui disparaissent. Protège-toi avec `max(length, 1e-5)` ou `SafeNormalize`. Voir aussi [[precision-flottants]].
+- **Normaliser quand la distance compte** : une fois normalisé, tu as perdu la longueur. Si tu en as besoin (pour l'[[attenuation-lumiere|atténuation de la lumière]] par exemple), mesure-la avec **Length** avant de normaliser.
+- **Produit scalaire qui dépasse 1** : c'est le symptôme d'une entrée non normalisée. Le masque devient plus fort sur les gros objets ou loin de l'origine.
+- **Normaliser une position** : le résultat est la direction depuis l'origine de l'objet, pas la position elle-même. C'est voulu pour le « cube en sphère », mais c'est une erreur si tu voulais juste réduire la taille : utilise alors **Scale**.
+
+<Encadre type="attention" titre="Échelle non uniforme">
+Une normale transformée par une échelle non uniforme change de longueur et de direction. Normaliser corrige la longueur, pas la direction : il faut d'abord la bonne matrice, voir [[transformation-normales]].
+</Encadre>
+
+## Mini-défi
+
+Dans le module, trouve un vecteur **d'une longueur d'au moins 1,5** dont la version normalisée vaut exactement **(0,6 ; 0 ; 0,8)**. Combien de vecteurs différents répondent à la question ? Indice : ils sont tous sur la même demi-droite.
