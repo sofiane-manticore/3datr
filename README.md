@@ -73,7 +73,7 @@ export default defineModule({
 ```
 
 Le module reçoit gratuitement : contrôles générés depuis les variables (la couleur d'un curseur est celle de
-`\col{rouge}{…}` dans la formule), préréglages, Réinitialiser, état dans l'URL (`?a=1,0,0`, lien Partager) et défi.
+`\col{rouge}{…}` dans la formule), préréglages, Réinitialiser, plein écran, état dans l'URL (`?a=1,0,0`, lien Partager) et défi.
 La page `/labo` (non indexée) liste les briques et tous les modules, `/labo/<Nom>` en montre un seul.
 Pour rattacher un module à une fiche : `module: <Nom>` dans son en-tête YAML.
 

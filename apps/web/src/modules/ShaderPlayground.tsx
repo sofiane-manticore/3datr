@@ -42,10 +42,10 @@ export default defineModule({
   disposition: 'dessous',
   hauteurVue: 'h-[34rem] md:h-[24rem]',
   variables: {
-    uFrequence: { type: 'nombre', defaut: 6, min: 1, max: 30, pas: 0.5, couleur: 'orange', libelle: 'Fréquence', symbole: 'uFrequence' },
-    uVitesse: { type: 'nombre', defaut: 1, min: 0, max: 6, pas: 0.1, couleur: 'vert', libelle: 'Vitesse', symbole: 'uVitesse' },
-    uCouleurA: { type: 'couleur', defaut: '#1c3d6e', libelle: 'uCouleurA' },
-    uCouleurB: { type: 'couleur', defaut: '#ffd43b', libelle: 'uCouleurB' },
+    uFrequence: { type: 'nombre', defaut: 6, min: 1, max: 30, pas: 0.5, couleur: 'orange', libelle: 'nombre de bandes', symbole: 'uFrequence' },
+    uVitesse: { type: 'nombre', defaut: 1, min: 0, max: 6, pas: 0.1, couleur: 'vert', libelle: 'vitesse de défilement', symbole: 'uVitesse' },
+    uCouleurA: { type: 'couleur', defaut: '#1c3d6e', libelle: 'uCouleurA : couleur des creux' },
+    uCouleurB: { type: 'couleur', defaut: '#ffd43b', libelle: 'uCouleurB : couleur des bosses' },
     forme: { type: 'choix', defaut: 'plan', options: FORMES, libelle: 'Forme' },
     code: { type: 'texte', defaut: RAYURES, libelle: 'Code GLSL', dansUrl: false },
   },
@@ -55,6 +55,24 @@ export default defineModule({
     { nom: 'Normales', valeurs: { code: NORMALES, forme: 'sphere' } },
   ],
   Vue: ({ v, set }) => <Vue v={v} set={set} />,
+  Lecture: ({ v }) => {
+    const inutilises = ['uFrequence', 'uVitesse', 'uCouleurA', 'uCouleurB'].filter((u) => !new RegExp(`\\b${u}\\b`).test(v.code))
+    return (
+      <div className="space-y-1.5 text-xs text-doux">
+        <p>
+          Les curseurs envoient leur valeur au shader sous le nom affiché en couleur : c’est un <span className="text-texte">uniform</span>, une variable que
+          le code lit sans pouvoir la modifier. <span className="font-mono text-[var(--v-orange)]">uFrequence</span> règle combien de bandes ou d’anneaux
+          couvrent la surface, <span className="font-mono text-[var(--v-vert)]">uVitesse</span> la vitesse à laquelle ils défilent (0 : immobile).
+        </p>
+        {inutilises.length > 0 && (
+          <p className="text-[var(--attention)]">
+            Le code actuel n’utilise pas {inutilises.map((u) => u).join(', ')} : {inutilises.length > 1 ? 'ces curseurs n’ont' : 'ce curseur n’a'} donc
+            aucun effet. Écris le nom dans le code pour t’en servir.
+          </p>
+        )}
+      </div>
+    )
+  },
 })
 
 function Vue({ v, set }: { v: { uFrequence: number; uVitesse: number; uCouleurA: string; uCouleurB: string; forme: string; code: string }; set: (n: 'code', c: string) => void }) {

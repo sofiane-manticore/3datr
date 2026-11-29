@@ -58,9 +58,15 @@ function CoqueModule<V extends DefVariables>({ def }: { def: DefModule<V> }) {
   const controles = Object.entries(def.variables).filter(([, d]) => !d.cache && d.type !== 'libre' && d.type !== 'texte')
   const dessous = def.disposition === 'dessous'
   const presetActif = def.presets?.find((p) => Object.entries(p.valeurs).every(([k, x]) => egal(v[k], x)))
+  const { ref, plein, basculer } = usePleinEcran()
+  const classeVue = plein ? 'h-full min-h-[50vh] md:min-h-0' : (def.hauteurVue ?? 'aspect-[4/3] sm:aspect-[16/10]')
 
   return (
-    <section className="module-3datr overflow-hidden rounded-xl border border-bord bg-surface" aria-label={`Module interactif : ${def.titre}`}>
+    <section
+      ref={ref}
+      className={`module-3datr overflow-hidden bg-surface ${plein ? 'fixed inset-0 z-50 flex flex-col' : 'rounded-xl border border-bord'}`}
+      aria-label={`Module interactif : ${def.titre}`}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-bord px-3 py-2">
         <h3 className="mr-auto text-sm font-semibold">{def.titre}</h3>
         {def.presets && def.presets.length > 0 && (
@@ -80,6 +86,7 @@ function CoqueModule<V extends DefVariables>({ def }: { def: DefModule<V> }) {
         )}
         <div className="flex gap-1">
           <BoutonPartage />
+          <BoutonPleinEcran plein={plein} onClick={basculer} />
           <button
             type="button"
             onClick={() => setV(structuredClone(initial))}
@@ -94,13 +101,21 @@ function CoqueModule<V extends DefVariables>({ def }: { def: DefModule<V> }) {
         </div>
       </div>
 
-      <div className={dessous ? '' : 'md:grid md:grid-cols-[minmax(0,1fr)_15.5rem]'}>
-        <div className={`relative min-w-0 ${def.hauteurVue ?? 'aspect-[4/3] sm:aspect-[16/10]'}`}>
+      <div
+        className={
+          plein
+            ? `flex min-h-0 flex-1 flex-col overflow-auto ${dessous ? '' : 'md:grid md:grid-cols-[minmax(0,1fr)_19rem] md:overflow-hidden'}`
+            : dessous
+              ? ''
+              : 'md:grid md:grid-cols-[minmax(0,1fr)_15.5rem]'
+        }
+      >
+        <div className={`relative min-w-0 ${plein ? 'flex-1' : ''} ${classeVue}`}>
           <Vue {...props} />
         </div>
         {(controles.length > 0 || Lecture) && (
           <div
-            className={`space-y-4 border-bord p-4 ${dessous ? 'grid gap-x-6 gap-y-4 border-t sm:grid-cols-2 sm:space-y-0 lg:grid-cols-3' : 'border-t md:border-t-0 md:border-l'}`}
+            className={`space-y-4 border-bord p-4 ${plein && !dessous ? 'md:overflow-auto' : ''} ${plein && dessous ? 'max-h-[40%] shrink-0 overflow-auto' : ''} ${dessous ? 'grid gap-x-6 gap-y-4 border-t sm:grid-cols-2 sm:space-y-0 lg:grid-cols-3' : 'border-t md:border-t-0 md:border-l'}`}
           >
             {controles.map(([nom, d]) => (
               <ControleAuto key={nom} def={d} valeur={v[nom]} onChange={(x) => set(nom as keyof V, x as Valeurs<V>[keyof V])} />
@@ -143,6 +158,66 @@ function Defi({ id, texte, reussi }: { id: string; texte: string; reussi: boolea
         <span className="font-semibold">Défi{reussi ? ' réussi' : ''} :</span> {texte}
       </span>
     </div>
+  )
+}
+
+/**
+ * Plein écran : l'API du navigateur quand elle existe (ordinateur, Android),
+ * sinon (iPhone) le module recouvre simplement la page. Échap ressort dans les deux cas.
+ */
+function usePleinEcran() {
+  const ref = useRef<HTMLElement>(null)
+  const [natif, setNatif] = useState(false)
+  const [simule, setSimule] = useState(false)
+
+  useEffect(() => {
+    const maj = () => setNatif(!!ref.current && document.fullscreenElement === ref.current)
+    document.addEventListener('fullscreenchange', maj)
+    return () => document.removeEventListener('fullscreenchange', maj)
+  }, [])
+
+  useEffect(() => {
+    if (!simule) return
+    const echap = (e: KeyboardEvent) => e.key === 'Escape' && setSimule(false)
+    const debord = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', echap)
+    return () => {
+      document.body.style.overflow = debord
+      window.removeEventListener('keydown', echap)
+    }
+  }, [simule])
+
+  const basculer = () => {
+    if (natif) document.exitFullscreen?.()
+    else if (simule) setSimule(false)
+    else if (ref.current?.requestFullscreen && document.fullscreenEnabled) ref.current.requestFullscreen().catch(() => setSimule(true))
+    else setSimule(true)
+  }
+  return { ref, plein: natif || simule, basculer }
+}
+
+function BoutonPleinEcran({ plein, onClick }: { plein: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={plein ? 'Quitter le plein écran (Échap)' : 'Afficher le module en plein écran'}
+      aria-pressed={plein}
+      className="flex items-center gap-1 rounded-md px-2 py-1 text-xs text-doux hover:bg-surface-2 hover:text-texte"
+    >
+      <svg viewBox="0 0 16 16" className="size-3.5" aria-hidden="true">
+        <path
+          d={plein ? 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4' : 'M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4'}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      {plein ? 'Réduire' : 'Plein écran'}
+    </button>
   )
 }
 
