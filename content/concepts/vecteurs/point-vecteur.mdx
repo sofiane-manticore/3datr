@@ -1,25 +1,160 @@
 ---
 slug: point-vecteur
 titre: "Point, vecteur et direction"
-statut: brouillon
+statut: publie
 domaine: vecteurs
 chapitre: bases-vecteurs
 ordre: 1
 niveau: facile
 logiciels: [gn, blender-shader, unreal-material, code]
-nodes: [Combine XYZ, Separate XYZ, Position, Make Vector]
+nodes: [Position, Set Position, Combine XYZ, Separate XYZ, Vector Math > Subtract, Vector Transform, Absolute World Position, MakeFloat3, Make Vector]
+usages: [materiaux, scatter, vfx, animation]
+nature: fondamental
 resume: "Distingue une position dans l'espace d'un déplacement ou d'une direction, les deux s'écrivant avec trois nombres x, y, z."
+description: >
+  Dans Blender, Unreal ou un script, trois nombres x, y et z servent à deux choses très différentes.
+  Un point dit où se trouve quelque chose : la position d'un sommet, le centre d'un objet, l'endroit
+  où la caméra est posée. Un vecteur dit de combien on se déplace et dans quel sens : le décalage
+  qu'on donne à Set Position, la vitesse d'une particule, la direction de la lumière ou de la normale.
+  Le point a une adresse, le vecteur n'en a pas : la même flèche « un mètre vers le haut » est valable
+  partout dans la scène. Pour aller d'un point A à un point B, on soustrait le départ de l'arrivée :
+  B moins A donne la flèche qui les relie, composante par composante. Sa longueur est la distance entre
+  les deux points, et si on la ramène à une longueur de 1, il ne reste que la direction, celle qu'on
+  utilise pour orienter un objet vers une cible, pousser des points loin d'un centre ou calculer un
+  éclairage. Les logiciels rangent les deux dans le même type, Vector, vec3, FVector, ce qui crée des
+  confusions : un point déplacé par une matrice bouge avec la translation, une direction non. Bien
+  séparer les deux évite les objets qui partent à l'origine, les normales décalées et les effets qui
+  changent quand on déplace l'objet. C'est la toute première brique de Geometry Nodes, des shaders et
+  du code 3D.
 questions:
   - différence entre un point et un vecteur
   - c'est quoi un vecteur en 3D
   - comment obtenir la direction d'un point vers un autre
   - à quoi correspondent les composantes x y z
   - pourquoi la position est un vecteur
-synonymes: [vector, position, direction, vec3, Vector3, FVector, coordonnées xyz]
-effets: [déplacer des points, orienter des objets]
+  - Set Position offset ou position c'est quoi la différence
+  - orienter un objet vers une cible
+  - vecteur entre deux points geometry nodes
+  - pourquoi mon objet part à l'origine
+synonymes: [vector, position, direction, vec3, float3, Vector3, FVector, coordonnées xyz, offset, déplacement]
+effets: [déplacer des points, orienter des objets, pousser loin d'un centre, suivre une cible]
 prerequis: []
 suites: []
 alternatives: []
-module: null
-idee_module: "Déplacer deux points dans une grille 3D et voir la flèche qui les relie avec ses composantes x, y, z"
+module: PointVecteurPlayground
+temps: 8
 ---
+## Intuition
+
+Trois nombres x, y, z peuvent vouloir dire deux choses. Un **point** est une adresse : « le sommet est *ici* ». Un **vecteur** est un trajet : « avance d'un pas vers l'est et d'un pas vers le haut », peu importe d'où tu pars.
+
+Pense à une punaise sur une carte et à une flèche dessinée sur un calque transparent. La punaise ne bouge pas, c'est un point. Le calque, tu peux le faire glisser partout : la flèche reste la même, c'est un vecteur. Et pour aller d'une punaise à une autre, la flèche à dessiner est simplement **arrivée moins départ**.
+
+## La formule
+
+Le vecteur qui va du point $\col{orange}{A}$ au point $\col{bleu}{B}$ se calcule composante par composante :
+
+$$
+\col{violet}{\vec{AB}} = \col{bleu}{B} - \col{orange}{A} = (\col{bleu}{B_x} - \col{orange}{A_x},\ \col{bleu}{B_y} - \col{orange}{A_y},\ \col{bleu}{B_z} - \col{orange}{A_z})
+$$
+
+Dans l'autre sens, un point plus un vecteur donne un nouveau point : $\col{orange}{A} + \col{violet}{\vec{AB}} = \col{bleu}{B}$. Ajouter deux points, en revanche, n'a pas de sens : « Paris + Lyon » n'est nulle part.
+
+La **direction** est ce même vecteur ramené à une longueur de 1 : on le divise par sa [[longueur-distance|longueur]], c'est la [[normalisation]].
+
+$$
+\col{vert}{\hat d} = \frac{\col{violet}{\vec{AB}}}{\lVert \col{violet}{\vec{AB}} \rVert}
+$$
+
+Une position peut s'écrire comme un vecteur : c'est le trajet depuis l'origine $(0, 0, 0)$ jusqu'au point. C'est pour ça que les logiciels rangent les deux dans le même type.
+
+## Dans tes logiciels
+
+<Logiciels>
+<Logiciel id="gn" node="Position · Set Position · Vector Math › Subtract">
+
+Le node **Position** donne le *point* de chaque sommet. Dans **Set Position**, l'entrée *Position* remplace ce point, alors que l'entrée *Offset* est un *vecteur* : un déplacement ajouté à la position actuelle.
+
+Pour obtenir la direction de chaque point vers une cible (un Empty lu avec **Object Info**), soustrais la position du point de celle de la cible, puis normalise :
+
+<NodeTree
+  nodes={[
+    { id: 'cible', titre: 'Object Info', categorie: 'entree', col: 0, sorties: ['Location:vecteur'] },
+    { id: 'pos', titre: 'Position', categorie: 'entree', col: 0, sorties: ['Position:vecteur'] },
+    { id: 'sub', titre: 'Vector Math (Subtract)', categorie: 'vecteur', col: 1, entrees: ['A:vecteur', 'B:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'norm', titre: 'Vector Math (Normalize)', categorie: 'vecteur', col: 2, entrees: ['Vector:vecteur'], sorties: ['Vector:vecteur'] },
+    { id: 'set', titre: 'Set Position', categorie: 'geometrie', col: 3, entrees: ['Geometry:geometrie', 'Offset:vecteur'], sorties: ['Geometry:geometrie'] },
+  ]}
+  liens={['cible.Location > sub.A', 'pos.Position > sub.B', 'sub.Vector > norm.Vector', 'norm.Vector > set.Offset']}
+  legende="Cible − Position, normalisé : chaque point avance d'une unité vers l'Empty."
+/>
+
+**Combine XYZ** fabrique un vecteur à partir de trois nombres, **Separate XYZ** fait l'inverse pour lire une seule composante (la hauteur Z d'un point, par exemple).
+
+</Logiciel>
+<Logiciel id="blender-shader" node="Geometry › Position · Vector Transform">
+
+**Geometry › Position** donne le point de la surface en coordonnées monde, **Texture Coordinate › Object** le même point dans le repère de l'objet. Les deux sont des points.
+
+Le node **Vector Transform** demande explicitement ce que tu lui donnes : *Point*, *Vector* ou *Normal*. Un *Point* subit la translation de l'objet, un *Vector* seulement sa rotation et son échelle. Choisir le mauvais type est une erreur classique.
+
+</Logiciel>
+<Logiciel id="unreal-material" node="Absolute World Position · MakeFloat3">
+
+**Absolute World Position** donne le point du pixel dans le monde, **Object Position** le pivot de l'objet. Leur différence est le vecteur du pivot vers le pixel, utile pour un dégradé centré sur l'objet.
+
+**MakeFloat3** (ou **Append**) assemble trois valeurs en vecteur, **BreakOutFloat3Components** les sépare. Dans les Blueprints, c'est **Make Vector** et **Break Vector**. Attention, Unreal compte en **centimètres** : un vecteur (0, 0, 100) monte d'un mètre.
+
+</Logiciel>
+<Logiciel id="code">
+
+```glsl
+vec3 A = vec3(-1.0, -0.5, 0.0);   // un point : une adresse
+vec3 B = vec3( 1.0,  0.5, 1.0);
+vec3 AB = B - A;                  // un vecteur : le trajet de A vers B
+float distance = length(AB);
+vec3 direction = normalize(AB);   // longueur 1
+vec3 milieu = A + AB * 0.5;       // point + vecteur = point
+```
+
+```python
+from mathutils import Vector
+import bpy
+
+cible = bpy.data.objects["Cible"].location
+for obj in bpy.context.selected_objects:
+    direction = (cible - obj.location).normalized()
+    obj.location += direction * 0.5   # avance de 50 cm vers la cible
+```
+
+</Logiciel>
+</Logiciels>
+
+## Recettes
+
+### Pousser des points loin d'un centre
+
+Dans Geometry Nodes, *Position − centre* donne pour chaque point la flèche qui part du centre. Normalise-la, multiplie-la par une force, et branche-la dans l'*Offset* de **Set Position** : la géométrie gonfle comme un ballon. Avec une force qui diminue avec la [[longueur-distance|distance]], tu obtiens un impact localisé.
+
+### Orienter un objet vers une cible
+
+La direction *cible − objet* est exactement ce qu'il faut pour faire regarder une tourelle, un œil ou une caméra vers un point. On la passe à **Align Rotation to Vector** dans Geometry Nodes, à **Find Look at Rotation** dans Unreal : voir [[aligner-sur-vecteur]].
+
+### Un effet qui suit l'objet
+
+Dans un matériau, *position du pixel − position de l'objet* donne un vecteur local : un dégradé ou un masque sphérique calculé ainsi reste collé à l'objet quand tu le déplaces, au lieu de rester figé dans le monde.
+
+## Pièges courants
+
+- **Soustraire dans le mauvais sens** : *A − B* donne la flèche de B vers A. Si tes points fuient la cible au lieu de s'en approcher, inverse les deux entrées du Subtract.
+- **Brancher une position dans un Offset** : dans **Set Position**, mettre le node *Position* dans *Offset* double la position de chaque point, et l'objet semble grossir depuis l'origine. L'Offset attend un déplacement, pas une adresse.
+- **Transformer une direction comme un point** : une normale ou une direction de lumière ne doit pas subir la translation de l'objet. C'est le choix *Point* ou *Vector* du node Vector Transform, et le 1 ou le 0 de la quatrième composante en [[coordonnees-homogenes|coordonnées homogènes]].
+- **Normaliser un vecteur nul** : quand A et B sont confondus, la flèche vaut (0, 0, 0) et n'a pas de direction. Le résultat vaut (0, 0, 0) dans Blender, mais peut donner des NaN en GLSL ou en HLSL.
+
+<Encadre type="info" titre="Z en haut ou Y en haut">
+Blender et Unreal mettent l'axe du haut sur Z, three.js, Unity et Maya sur Y. Un vecteur (0, 0, 1) monte dans Blender mais avance vers toi dans Unity. Le bouton Z-up / Y-up du module permet de comparer.
+</Encadre>
+
+## Mini-défi
+
+Dans le module, place A et B pour que la flèche B − A vaille exactement **(1 ; 0 ; 1)**, sans laisser A à l'origine. Puis active « Même flèche posée à l’origine » : où pointe-t-elle ?
