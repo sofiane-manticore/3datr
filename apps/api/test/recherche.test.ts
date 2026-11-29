@@ -85,7 +85,7 @@ describe('fusion et API', () => {
     ctx.vectoriseur = async () => faux as Vectoriseur
     const r = (await app.inject('/api/search?q=produit scalaire&n=5')).json()
     expect(r.mode).toBe('hybride')
-    expect(r.resultats).toHaveLength(5)
+    expect(r.resultats.length).toBeLessThanOrEqual(5)
     expect(r.resultats[0].slug).toBe('produit-scalaire')
     ctx.vectoriseur = undefined
   })

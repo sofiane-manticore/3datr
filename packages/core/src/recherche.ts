@@ -53,7 +53,7 @@ const MOTS_VIDES = new Set(
   (
     'a au aux avec c ce ces cet d l n s cette comment dans de des du elle en est et il je la le les leur ma mais me mes mon ne ni nos notre ' +
     'on ou par pas plus pour qu que quel quelle qui sa se ses si son sur ta te tes ton tu un une vos votre y ' +
-    'sont ont suis sommes etes etait faire fait avoir etre quand ca cela chose truc mettre veux voudrais faut peut comme the of to and an in on for with is how'
+    'autour autre autres voit voir tout tous toute toutes tres bien alors dont sont ont suis sommes etes etait faire fait avoir etre quand ca cela chose truc mettre veux voudrais faut peut comme the of to and an in on for with is how'
   ).split(' '),
 )
 

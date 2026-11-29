@@ -28,12 +28,19 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       # multilingual-e5-small (~120 Mo) : téléchargé une fois, puis gardé en cache entre les exécutions.
-      - uses: actions/cache@v4
+      # Restauration et sauvegarde séparées : le cache est gardé même si un test échoue ensuite.
+      - id: modele
+        uses: actions/cache/restore@v4
         with:
           path: .modeles
           key: modele-multilingual-e5-small-q8-v1
       - name: Modèle de vecteurs
         run: pnpm --filter @3datr/core build && pnpm --filter @3datr/api modele:telecharger
+      - if: steps.modele.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .modeles
+          key: modele-multilingual-e5-small-q8-v1
       - name: Validation du contenu
         run: pnpm contenu:valider
       - name: Typecheck

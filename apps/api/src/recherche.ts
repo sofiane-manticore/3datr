@@ -15,19 +15,33 @@ import { similarite, type Vectoriseur } from './vecteurs.js'
  * Recherche hybride côté serveur : le même classement texte que le navigateur (MiniSearch),
  * plus la recherche par le sens (requête vectorisée par multilingual-e5-small, comparée aux
  * 192 vecteurs en mémoire), fusionnés par Reciprocal Rank Fusion.
+ * Réglages choisis sur le jeu de requêtes test avec le vrai modèle (sortie VIDAGE-SENS de la CI).
  */
 
 /** Réglages du classement par le sens, ajustés sur le jeu de requêtes test (content/recherche/requetes-test.yaml). */
 export const REGLAGES_SENS = {
   /** Nombre de concepts proches gardés avant fusion. */
-  candidats: 12,
+  candidats: 8,
   /** Similarité cosinus minimale : en dessous, e5 rapproche des textes sans rapport. */
   seuil: 0.8,
-  /** On garde les concepts à moins de cet écart du meilleur : au-delà, ce n'est plus le même sujet. */
-  ecartMax: 0.06,
-  /** Poids du sens dans la fusion (le texte vaut 1). */
-  poids: 1,
+  /** On garde les concepts à moins de cet écart du meilleur : e5-small tasse ses scores entre 0,78 et 0,91. */
+  ecartMax: 0.05,
+  /** Poids du sens dans la fusion (le texte vaut 1) : un mot trouvé est plus sûr qu'un sens approché. */
+  poids: 0.4,
 } as const
+
+/** Réglages du classement texte avant fusion. */
+export const REGLAGES_TEXTE = {
+  /** On écarte les résultats texte sous cette fraction du meilleur score (un seul mot commun trouvé au loin). */
+  coupe: 0.1,
+  max: 20,
+} as const
+
+/**
+ * k de la fusion RRF. La valeur d'usage (60) écrase l'écart entre les premiers rangs ; avec 5,
+ * le premier résultat texte garde l'avantage sur un concept qui sort moyennement dans les deux listes.
+ */
+export const K_FUSION = 5
 
 export type Source = 'texte' | 'sens'
 
@@ -113,7 +127,8 @@ export async function rechercher(index: Index, q: string, o: OptionsRecherche = 
   const debut = performance.now()
   const n = o.n ?? 8
   const m = moteurPour(index)
-  const texte = rechercherTexte(m.ms, q, 30)
+  const brut = rechercherTexte(m.ms, q, 30)
+  const texte = brut.filter((t) => t.score >= REGLAGES_TEXTE.coupe * (brut[0]?.score ?? 0)).slice(0, REGLAGES_TEXTE.max)
   const termes = new Map(texte.map((t) => [t.slug, t.termes]))
 
   let sens: { slug: string; score: number }[] | null = null
@@ -133,7 +148,7 @@ export async function rechercher(index: Index, q: string, o: OptionsRecherche = 
   const fusion = fusionRRF([
     { slugs: texte.map((t) => t.slug) },
     ...(sens ? [{ slugs: sens.map((s) => s.slug), poids: REGLAGES_SENS.poids }] : []),
-  ])
+  ], K_FUSION)
   const parSens = new Set(sens?.map((s) => s.slug) ?? [])
   const resultats = fusion.slice(0, n).flatMap(({ slug, score }): ResultatRecherche[] => {
     const a = apercu(index, slug)
