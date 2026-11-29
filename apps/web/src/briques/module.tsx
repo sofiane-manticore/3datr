@@ -59,7 +59,12 @@ function CoqueModule<V extends DefVariables>({ def }: { def: DefModule<V> }) {
   const dessous = def.disposition === 'dessous'
   const presetActif = def.presets?.find((p) => Object.entries(p.valeurs).every(([k, x]) => egal(v[k], x)))
   const { ref, plein, basculer } = usePleinEcran()
-  const classeVue = plein ? 'h-full min-h-[50vh] md:min-h-0' : (def.hauteurVue ?? 'aspect-[4/3] sm:aspect-[16/10]')
+  const taille = def.hauteurVue ?? 'aspect-[4/3] sm:aspect-[16/10]'
+  // Vue à côté des contrôles : la ligne de la grille prend la hauteur de la plus haute des deux colonnes.
+  // La taille demandée va donc sur une cale invisible (hauteur minimale) et la vue s'étire à toute la ligne ;
+  // posée directement sur la vue, elle la figeait et laissait un vide sous la 3D quand les contrôles sont plus hauts.
+  const cale = !plein && !dessous
+  const classeVue = plein ? 'h-full min-h-[50vh] md:min-h-0' : cale ? '' : taille
 
   return (
     <section
@@ -111,6 +116,7 @@ function CoqueModule<V extends DefVariables>({ def }: { def: DefModule<V> }) {
         }
       >
         <div className={`relative min-w-0 ${plein ? 'flex-1' : ''} ${classeVue}`}>
+          {cale && <div aria-hidden="true" className={taille} />}
           <Vue {...props} />
         </div>
         {(controles.length > 0 || Lecture) && (

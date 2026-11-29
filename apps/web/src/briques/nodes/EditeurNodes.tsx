@@ -147,7 +147,7 @@ function Editeur({ graphe, onChange, forme = 'sphere' }: { graphe: Graphe; onCha
   }
 
   return (
-    <div className="absolute inset-0 grid grid-rows-[minmax(0,1fr)_minmax(0,40%)] md:grid-cols-[minmax(0,1fr)_minmax(0,36%)] md:grid-rows-1">
+    <div className="absolute inset-0 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)_minmax(0,40%)] md:grid-cols-[minmax(0,1fr)_minmax(0,36%)] md:grid-rows-1">
       <div ref={zone} className="editeur-nodes relative min-h-0 border-bord max-md:border-b md:border-r">
         <CtxEditeur.Provider value={{ maj, branchees }}>
           <ReactFlow<NoeudRF, Edge>
