@@ -110,6 +110,7 @@ describe.skipIf(process.env.RECHERCHE_SENS !== '1')('jeu de requêtes test, rech
 
     const res = []
     const lignes = []
+    const vidage: Record<string, [string, number][]> = {}
     for (const r of requetes) {
       const rep = await rechercher(index, r.q, { n: 10, vectoriseur: async () => v, vecteurs: { modele: v.modele, parSlug } })
       const slugs = rep.resultats.map((x) => x.slug)
@@ -117,12 +118,16 @@ describe.skipIf(process.env.RECHERCHE_SENS !== '1')('jeu de requêtes test, rech
       const proches = [...parSlug]
         .map(([s, w]) => ({ s, c: w.reduce((a, x, k) => a + x * qv[k], 0) }))
         .sort((a, b) => b.c - a.c)
-        .slice(0, 3)
+        .slice(0, 25)
+      vidage[r.q] = proches.map((p) => [p.s, Math.round(p.c * 10000) / 10000])
+      proches.splice(3)
       lignes.push(`${String(rang(slugs, r.attendus) ?? '-').padStart(2)}  ${r.q}  →  ${slugs.slice(0, 3).join(', ')}   [sens : ${proches.map((p) => `${p.s} ${p.c.toFixed(3)}`).join(', ')}]`)
       res.push({ q: r.q, attendus: r.attendus, slugs })
     }
     // Tableau des rangs et des similarités : sert à régler REGLAGES_SENS.
     console.log(lignes.join('\n'))
+    // Similarités brutes, pour rejouer la fusion hors CI (sans le modèle) quand on règle REGLAGES_SENS.
+    console.log(`VIDAGE-SENS ${JSON.stringify(vidage)}`)
     expect(verifier(res)).toEqual([])
   })
 })
